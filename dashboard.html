@@ -175,6 +175,14 @@
             <tbody></tbody>
           </table>
           <p id="accounts-empty" class="hint" hidden></p>
+          <div class="row">
+            <button id="accounts-check-traffic">転送量を確かめる</button>
+            <button id="accounts-import">CSVから足す</button>
+            <input type="file" id="accounts-import-file" accept=".csv,text/csv" hidden />
+          </div>
+          <p id="accounts-import-result" class="hint" hidden></p>
+          <p class="hint">転送量を確かめる：今使っていないアカウントの転送量を、切り替えずに聞きます（各行の「確認」で1つだけでも）。1時間ごとの見回りが確かめるのは尽きたアカウントだけなので、足したばかりで「未確認」のものはこれで確かめます。</p>
+          <p class="hint">CSVから足す：見出しの行に <code>uid</code> と <code>refresh_token</code> の列があるCSVを選ぶと、まとめて足します（<code>token</code>・<code>email</code>・<code>status</code>・<code>created</code> の列はあれば使い、<code>password</code> などほかの列は読みません）。すでにあって期限内のアカウントと今使っているアカウントはそのままにし、期限切れのものは入れ直します。ログイン情報は Linkex の保存場所に書くだけで、拡張機能には残しません。</p>
           <p class="hint">アカウントの足し方：Linkex で右上のアイコン →「ログアウト」→ 別のアカウントでログインすると、ここに足されます。拡張機能が使う Linkex（このブラウザ）で行ってください。外すときは、Linkex の「アカウントを切り替え」→「編集」で外します。</p>
           <p class="hint">期限：Linkex は、ログイン情報が更新されてから20日たったアカウントを一覧から消します。今使っていないアカウントは、拡張機能が1時間ごとの見回りで期限を延ばします（Edge を開いていれば、処理を動かしていなくても）。</p>
         </section>

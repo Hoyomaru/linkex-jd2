@@ -1,5 +1,6 @@
 import {
   linkexBridgeCall,
+  linkexBridgeCancelWalk,
   linkexBridgeWalkShare,
   type BridgeRequest,
   type BridgeResult,
@@ -250,28 +251,25 @@ const isSharePage = (url: string | undefined) =>
   !!url && /^https:\/\/(www\.)?(linkex\.io\/f|l2e\.click\/d)\//.test(url);
 
 /**
- * 共有の中身を読む。頼んできたのが共有ページなら、まずそのページの中で読む
- * （共有の中身はログインなしで読めるので、裏のドライブのタブを用意して待たずに済む）。
- * だめなら裏の埋め込みページ、それもだめならドライブの固定タブで読む。
+ * 共有の中身を読む。まず裏の埋め込みページで読む（拡張機能のページは凍結されず、見ているページも重くならない）。
+ * 埋め込みが使えなければ、頼んできた共有ページの中で読む（共有の中身はログインなしで読める）。
+ * それもだめならドライブの固定タブで読む。
  */
 async function doWalk(token: string, pageTabId?: number, concurrency = 6): Promise<WalkResult> {
   const startedAt = Date.now();
   const state = { finished: false };
-  let where = '共有ページ';
+  let where = '裏の埋め込みページ';
   try {
-    let result: WalkResult | null = null;
-    if (pageTabId !== undefined) {
+    let result: WalkResult | null = await walkViaFrame(token, concurrency, (p) => {
+      if (!state.finished) void setProgress(token, { ...p, at: Date.now() });
+    });
+    if (result && !result.ok) void logEvent('warn', `埋め込みページで共有を読めませんでした: ${result.error}`);
+    if (!result?.ok && pageTabId !== undefined) {
       const tab = await chrome.tabs.get(pageTabId).catch(() => undefined);
-      if (isSharePage(tab?.url)) result = await walkIn(pageTabId, token, concurrency, state);
-    }
-    if (!result?.ok) {
-      const viaFrame = await walkViaFrame(token, concurrency, (p) => {
-        if (!state.finished) void setProgress(token, { ...p, at: Date.now() });
-      });
-      if (viaFrame) {
-        result = viaFrame;
-        where = '裏の埋め込みページ';
-        if (!viaFrame.ok) void logEvent('warn', `埋め込みページで共有を読めませんでした: ${viaFrame.error}`);
+      if (isSharePage(tab?.url)) {
+        where = '共有ページ';
+        result = await walkIn(pageTabId, token, concurrency, state);
+        if (!result.ok) void logEvent('warn', `共有ページで共有を読めませんでした: ${result.error}`);
       }
     }
     // 埋め込みで失敗したら（理由を問わず）固定タブでも試す
@@ -319,7 +317,14 @@ async function walkIn(tabId: number, token: string, concurrency: number, state: 
     const run = chrome.scripting
       .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeWalkShare, args: [token, concurrency] })
       .then(([injection]) => (injection?.result as WalkResult | undefined) ?? { ok: false as const, error: 'no_result' });
-    return await Promise.race([run, stalled]);
+    const result = await Promise.race([run, stalled]);
+    if (!result.ok && result.error === 'tab_unresponsive') {
+      // ページの中で読み続けないよう止めておく（凍結されていれば、起きたときに止まる）
+      void chrome.scripting
+        .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeCancelWalk, args: [token] })
+        .catch(() => undefined);
+    }
+    return result;
   } catch (e) {
     return { ok: false, error: String((e as Error)?.message ?? e) };
   } finally {

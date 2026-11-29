@@ -1,6 +1,8 @@
 import {
   linkexBridgeCall,
+  linkexBridgeCancelWalk,
   linkexBridgeWalkShare,
+  linkexImportAccounts,
   linkexReadAccounts,
   linkexSwitchAccount,
   type BridgeRequest,
@@ -17,6 +19,8 @@ export type FrameRequest =
   | { kind: 'call'; req: BridgeRequest }
   | { kind: 'walk'; token: string; concurrency: number }
   | { kind: 'progress'; token: string }
+  /** 読んでいる最中の共有を止める（あきらめて別の場所で読み直すとき） */
+  | { kind: 'cancelWalk'; token: string }
   | { kind: 'diag'; since: number }
   /** Web版に覚えさせてあるアカウントの一覧（トークンは返さない） */
   | { kind: 'accounts' }
@@ -25,7 +29,9 @@ export type FrameRequest =
   /** 今使っていないアカウントのログイン情報をその場で更新する（トークンは返さない） */
   | { kind: 'refreshAccount'; uid: string; now: number }
   /** 切り替えずに、そのアカウントの転送量を聞く */
-  | { kind: 'accountTraffic'; uid: string };
+  | { kind: 'accountTraffic'; uid: string }
+  /** CSVから読んだアカウントを Web版の保存場所に足す */
+  | { kind: 'importAccounts'; entries: Parameters<typeof linkexImportAccounts>[0]; now: number };
 
 /** 処理中の呼び出し（返事がないときに、どこまで進んだかを診断で返す） */
 const inflight = new Map<number, { path: string; stage: string; at: number }>();
@@ -91,10 +97,15 @@ async function handle(body: FrameRequest): Promise<unknown> {
     }
     case 'walk':
       return linkexBridgeWalkShare(body.token, body.concurrency);
+    case 'cancelWalk':
+      linkexBridgeCancelWalk(body.token);
+      return { ok: true };
     case 'accounts':
       return linkexReadAccounts();
     case 'switch':
       return linkexSwitchAccount(body.toUid, body.now);
+    case 'importAccounts':
+      return linkexImportAccounts(body.entries, body.now);
     // 通信部品が見つからなければ返事をしない（Service Worker 側は「埋め込みが使えない」として、次の見回りに回す）
     case 'refreshAccount': {
       const client = await findDriveClient();

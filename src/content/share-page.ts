@@ -132,7 +132,7 @@ button[data-icon="pause"]::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 1
 .pick-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .pick-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .list { max-height: min(300px, 45vh); overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; }
-.item { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); align-items: flex-start; cursor: pointer; }
+.item { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); align-items: flex-start; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 44px; }
 .item:last-child { border-bottom: 0; }
 .item.queued { cursor: default; opacity: .65; }
 .item .name { flex: 1; min-width: 0; word-break: break-all; font-size: 12px; }
@@ -472,15 +472,20 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   };
 
   // ---------- 選んで追加 ----------
-  const boxes = () => Array.from(list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  /**
+   * 一覧の行。作ったときに覚えておき、毎回ページから探し直さない
+   * （何万件もある共有で、絞り込みやキューの更新のたびに全部を探すと重い）
+   */
+  type Row = { file: WalkedFile; row: HTMLLabelElement; box: HTMLInputElement; tag: HTMLDivElement; tagKey: string };
+  let rows: Row[] = [];
   /** 選べて、いま表示されているもの（絞り込んでいるときは、追加も件数もこれだけが対象） */
-  const shownBoxes = () => boxes().filter((b) => !b.disabled && !b.closest<HTMLElement>('.item')!.hidden);
+  const shownRows = () => rows.filter((r) => !r.box.disabled && !r.row.hidden);
 
   const updatePickCount = () => {
     if (!walked) return;
-    const visible = shownBoxes();
-    const checked = visible.filter((b) => b.checked);
-    const bytes = checked.reduce((sum, b) => sum + (walked!.files[Number(b.dataset.index)]?.size ?? 0), 0);
+    const visible = shownRows();
+    const checked = visible.filter((r) => r.box.checked);
+    const bytes = checked.reduce((sum, r) => sum + (r.file.size ?? 0), 0);
     q('.pick-count').textContent = `${checked.length} / ${visible.length}件・${formatBytes(bytes)}`;
     selectAll.checked = visible.length > 0 && checked.length === visible.length;
     selectAll.disabled = visible.length === 0;
@@ -493,33 +498,35 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
    */
   const markQueued = (): { queued: number; downloaded: number } => {
     const marked = { queued: 0, downloaded: 0 };
-    for (const box of boxes()) {
-      const file = walked!.files[Number(box.dataset.index)];
-      const row = box.closest('.item')!;
-      const tag = row.querySelector('.tag')!;
+    for (const r of rows) {
+      const { file, row, box, tag } = r;
       const item = queued.get(file.id);
       const sameHash = !item && file.hash ? queuedHashes.get(file.hash) : undefined;
       const done = !item && !sameHash && file.hash !== null && downloaded?.has(file.hash) === true;
       const blocked = Boolean(item || sameHash || done);
+      let text = '';
+      let ng = false;
+      if (item) {
+        text = `キューにあり（${STATE_LABELS[item.state]}）`;
+        ng = GROUP_OF[item.state] === 'error';
+        marked.queued++;
+      } else if (sameHash) {
+        text = `同じ中身が別の共有でキューにあり（${STATE_LABELS[sameHash.state]}）`;
+        marked.queued++;
+      } else if (done) {
+        text = '同じ中身をダウンロード済み';
+        marked.downloaded++;
+      }
+      // 変わった行だけ書き換える（キューは処理中に何度も変わり、そのたびに全行を書き直すと重い）
+      const key = `${blocked ? 1 : 0}${done || item?.state === 'done' ? 1 : 0}${ng ? 1 : 0}${text}`;
+      if (key === r.tagKey) continue;
+      r.tagKey = key;
       row.classList.toggle('queued', blocked);
       row.classList.toggle('done', done || item?.state === 'done');
       box.disabled = blocked;
       if (blocked) box.checked = false;
-      if (item) {
-        tag.textContent = `キューにあり（${STATE_LABELS[item.state]}）`;
-        tag.className = `tag${GROUP_OF[item.state] === 'error' ? ' ng' : ''}`;
-        marked.queued++;
-      } else if (sameHash) {
-        tag.textContent = `同じ中身が別の共有でキューにあり（${STATE_LABELS[sameHash.state]}）`;
-        tag.className = 'tag';
-        marked.queued++;
-      } else if (done) {
-        tag.textContent = '同じ中身をダウンロード済み';
-        tag.className = 'tag';
-        marked.downloaded++;
-      } else {
-        tag.textContent = '';
-      }
+      tag.textContent = text;
+      tag.className = `tag${ng ? ' ng' : ''}`;
     }
     updatePickCount();
     return marked;
@@ -531,13 +538,12 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     const query = search.value;
     const min = Number(minSize.value) || 0;
     let shown = 0;
-    for (const box of boxes()) {
-      const row = box.closest<HTMLElement>('.item')!;
-      const file = walked.files[Number(box.dataset.index)];
+    for (const { row, file } of rows) {
       // 大きさで絞っているときは、大きさが分からないファイルは出さない
       const sizeOk = min === 0 || (file.size !== null && file.size >= min);
-      row.hidden = !(matchesQuery(file, query) && (kind === null || fileKind(file.name) === kind) && sizeOk);
-      if (!row.hidden) shown++;
+      const hidden = !(matchesQuery(file, query) && (kind === null || fileKind(file.name) === kind) && sizeOk);
+      if (row.hidden !== hidden) row.hidden = hidden;
+      if (!hidden) shown++;
     }
     const filtering = query.trim() !== '' || kind !== null || min > 0;
     q('.select-all-label').textContent = filtering ? '表示中をすべて選択' : 'すべて選択';
@@ -632,15 +638,14 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       walked = res.data;
       downloaded = new Set(Object.keys((stored[HASHES_KEY] as Record<string, unknown> | undefined) ?? {}));
       showShareSize(walked.files);
-      list.replaceChildren(
-        ...walked.files.map((f, index) => {
+      // 何万件もあると、引数に広げて渡すだけで「Maximum call stack size exceeded」になるので、まとめてから入れる
+      const fragment = document.createDocumentFragment();
+      rows = walked.files.map((f) => {
           const row = document.createElement('label');
           row.className = 'item';
           const box = document.createElement('input');
           box.type = 'checkbox';
           box.checked = true;
-          box.dataset.index = String(index);
-          box.addEventListener('change', updatePickCount);
           const name = document.createElement('div');
           name.className = 'name';
           name.textContent = f.name;
@@ -657,9 +662,10 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
           size.className = 'size';
           size.textContent = formatBytes(f.size);
           row.append(box, name, size);
-          return row;
-        }),
-      );
+          fragment.append(row);
+          return { file: f, row, box, tag, tagKey: '' };
+        });
+      list.replaceChildren(fragment);
       list.hidden = false;
       pickActions.hidden = false;
       pickHead.hidden = false;
@@ -679,8 +685,10 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     }),
   );
 
+  // チェックの変化は一覧でまとめて受ける（何万行それぞれに受け手を付けない）
+  list.addEventListener('change', updatePickCount);
   selectAll.addEventListener('change', () => {
-    for (const b of shownBoxes()) b.checked = selectAll.checked;
+    for (const r of shownRows()) r.box.checked = selectAll.checked;
     updatePickCount();
   });
 
@@ -693,10 +701,9 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   addSelected.addEventListener('click', () =>
     busy(addSelected, async () => {
       if (!walked) return;
-      const files = shownBoxes()
-        .filter((b) => b.checked)
-        .map((b) => walked!.files[Number(b.dataset.index)])
-        .filter(Boolean);
+      const files = shownRows()
+        .filter((r) => r.box.checked)
+        .map((r) => r.file);
       if (files.length === 0) throw new Error('ファイルが選ばれていません');
       const res = await send({
         type: 'queue.addFiles',
@@ -707,7 +714,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
         collapseRoot: singleTopFolder(walked.files) !== null,
       });
       if (!res.ok) throw new Error(res.error);
-      closePick();
+      // 一覧は閉じずに残し、続けて選べるようにする（追加した行は、キューの更新で「キューにあり」になり選べなくなる）
       await afterAdd(res.data.added, res.data.addedBytes, res.data.alreadyQueued);
     }),
   );

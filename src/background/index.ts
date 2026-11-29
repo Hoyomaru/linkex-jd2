@@ -12,8 +12,8 @@ import { watchBadge } from './badge';
 import { createMenus, setupMenuClicks } from './menus';
 import { setupNotificationClick } from './notify';
 import { installOriginRule } from './origin-rule';
-import { maintainAccounts } from './account-maintenance';
-import { loadRecords, readAccounts, updateRecord } from './linkex-accounts';
+import { checkTrafficNow, maintainAccounts } from './account-maintenance';
+import { importAccounts, loadRecords, readAccounts, updateRecord } from './linkex-accounts';
 import { accountWarnings } from '../shared/accounts';
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
@@ -185,6 +185,8 @@ const handlers: Handlers = {
     await saveSettings({ accountsDisabled: [...disabled] });
   },
   'accounts.forget': (req) => updateRecord(req.uid, null),
+  'accounts.import': (req) => importAccounts(req.accounts),
+  'accounts.checkTraffic': (req) => checkTrafficNow(req.uid),
 };
 
 async function handle(req: Request, pageTabId?: number): Promise<unknown> {

@@ -6,7 +6,8 @@
  * 設定「転送量が尽きたら別のアカウントに切り替える」がオフなら何もしない。
  */
 import { formatBytes } from '../shared/files';
-import { accountsToCheck, needsRefresh, TRAFFIC_CHECK_MS } from '../shared/accounts';
+import { accountsToCheck, needsRefresh, TRAFFIC_CHECK_MS, type AccountsSnapshot } from '../shared/accounts';
+import type { TrafficResult } from '../content/account-ops';
 import { loadSettings } from '../shared/settings';
 import { accountName, checkAccountTraffic, loadRecords, readAccounts, refreshAccountTokens, updateRecord } from './linkex-accounts';
 import { logEvent } from './store';
@@ -61,20 +62,68 @@ async function checkExhausted(): Promise<void> {
   const s = await readAccounts({ fresh: true, noNewTab: true });
   if (!s) return;
   for (const uid of accountsToCheck(s, await loadRecords(), Date.now())) {
-    let res = await checkAccountTraffic(uid);
-    if (res && !res.ok && res.error === 'request_failed' && res.status === 401) {
-      const refreshed = await refreshAccountTokens(uid);
-      if (refreshed?.ok) res = await checkAccountTraffic(uid);
-    }
+    const res = await checkTrafficOf(s, uid);
     if (res === null) return; // 埋め込みが使えない。次の見回りで
-    if (!res.ok) continue;
-    const now = Date.now();
-    const left = res.total > 0 ? res.total - res.used : Infinity;
-    if (left > 0) {
-      await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now }, exhaustedAt: undefined, checkAgainAt: undefined });
-      await logEvent('info', `${accountName(s, uid)} の転送量が戻りました（残り ${Number.isFinite(left) ? formatBytes(left) : '上限なし'}）`);
-    } else {
-      await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now } });
+  }
+}
+
+/**
+ * 今使っていないアカウント1つの転送量を、切り替えずに聞いて記録する。残りがあれば「尽きた」印を外す。
+ * token が無い・切れていたら、ログイン情報を更新してから1回だけ聞き直す（CSVから足したものは token が無いことがある）。
+ * 埋め込みが使えなければ null
+ */
+async function checkTrafficOf(s: AccountsSnapshot, uid: string): Promise<TrafficResult | null> {
+  let res = await checkAccountTraffic(uid);
+  if (res && !res.ok && (res.error === 'no_secret' || (res.error === 'request_failed' && res.status === 401))) {
+    const refreshed = await refreshAccountTokens(uid);
+    if (refreshed?.ok) {
+      await updateRecord(uid, { refreshedAt: Date.now(), refreshFailed: undefined });
+      res = await checkAccountTraffic(uid);
     }
+  }
+  if (res === null || !res.ok) return res;
+  const now = Date.now();
+  const rec = (await loadRecords())[uid];
+  const left = res.total > 0 ? res.total - res.used : Infinity;
+  if (left > 0) {
+    await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now }, exhaustedAt: undefined, checkAgainAt: undefined });
+    if (rec?.exhaustedAt !== undefined) {
+      await logEvent('info', `${accountName(s, uid)} の転送量が戻りました（残り ${Number.isFinite(left) ? formatBytes(left) : '上限なし'}）`);
+    }
+  } else {
+    await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now } });
+  }
+  return res;
+}
+
+/**
+ * 専用ページの「転送量を確かめる」。uid を指定しなければ、今使っていないアカウントを全部確かめる。
+ * 今使っているアカウントは、専用ページが自分で /traffic を聞いているので含めない。
+ * 確かめられなかったものは、アカウントごとの理由を返す
+ */
+export async function checkTrafficNow(uid?: string): Promise<{ checked: number; failed: { uid: string; name: string; reason: string }[] }> {
+  const s = await readAccounts({ fresh: true });
+  if (!s) throw new Error('Linkexのアカウントを読めませんでした（Linkexにログインしているか確かめてください）');
+  const targets = s.accounts.filter((a) => a.uid !== s.currentUid && (uid === undefined || a.uid === uid));
+  const result = { checked: 0, failed: [] as { uid: string; name: string; reason: string }[] };
+  for (const a of targets) {
+    const res = await checkTrafficOf(s, a.uid);
+    if (res === null) throw new Error('裏の埋め込みページが今は使えません。少し待ってからもう一度押してください');
+    if (res.ok) result.checked++;
+    else result.failed.push({ uid: a.uid, name: a.name, reason: trafficError(res) });
+  }
+  return result;
+}
+
+function trafficError(res: Extract<TrafficResult, { ok: false }>): string {
+  switch (res.error) {
+    case 'not_found':
+      return '一覧にありません';
+    case 'no_secret':
+      return 'ログイン情報がありません';
+    case 'unreadable':
+      return 'Linkexの保存場所が読めません';
+    case 'request_failed':
+      return res.status === 401 ? 'ログインが切れています（ログインし直してください）' : `問い合わせに失敗しました${res.status ? `（HTTP ${res.status}）` : ''}`;
   }
 }

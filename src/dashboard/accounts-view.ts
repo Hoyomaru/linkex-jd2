@@ -3,6 +3,7 @@
  * 一覧は Linkex Web版に覚えさせてあるもの（読むだけ）。拡張機能で選べるのは、切り替えに使うかどうかだけ。
  */
 import { expiresAt, type AccountRecord, type AccountWarning, type LinkexAccount } from '../shared/accounts';
+import { parseAccountCsv } from '../shared/account-import';
 import { formatBytes } from '../shared/files';
 import { send, type AccountsView } from '../shared/messages';
 
@@ -52,6 +53,80 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
   const empty = $('accounts-empty');
   const toggle = $<HTMLInputElement>('switch-accounts');
   const warnings = $('account-warnings');
+
+  // ---------- CSVから足す ----------
+  const importButton = $<HTMLButtonElement>('accounts-import');
+  const importFile = $<HTMLInputElement>('accounts-import-file');
+  const importResult = $('accounts-import-result');
+  const showImport = (text: string) => {
+    importResult.textContent = text;
+    importResult.hidden = false;
+  };
+  importButton.addEventListener('click', () => importFile.click());
+
+  // ---------- 転送量を確かめる ----------
+  const checkAllButton = $<HTMLButtonElement>('accounts-check-traffic');
+  /** 確かめて結果を出す。uid が無ければ、今使っていないアカウント全部 */
+  async function checkTraffic(button: HTMLButtonElement, uid?: string) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '確認中…';
+    try {
+      const res = await send({ type: 'accounts.checkTraffic', ...(uid ? { uid } : {}) });
+      if (!res.ok) {
+        showImport(`転送量を確かめられませんでした: ${res.error}`);
+        return;
+      }
+      const { checked, failed } = res.data;
+      const failedText = failed.map((f) => `${f.name}: ${f.reason}`).join('、');
+      if (uid) {
+        if (failed.length) showImport(`転送量を確かめられませんでした（${failedText}）`);
+      } else {
+        showImport(`${checked}件の転送量を確かめました${failed.length ? `（確かめられなかったもの: ${failedText}）` : ''}`);
+      }
+      await refresh();
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+  checkAllButton.addEventListener('click', () => void checkTraffic(checkAllButton));
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files?.[0];
+    importFile.value = ''; // 同じファイルを選び直しても読み直せるように
+    if (!file) return;
+    importButton.disabled = true;
+    try {
+      const parsed = parseAccountCsv(await file.text());
+      // 同じ理由の行は件数でまとめる（作成に失敗した行がたくさんあっても読めるように）
+      const byReason = new Map<string, number[]>();
+      for (const s of parsed.skipped) byReason.set(s.reason, [...(byReason.get(s.reason) ?? []), s.line]);
+      const notes = [...byReason].map(([reason, lines]) =>
+        lines.length > 3 ? `${reason} ${lines.length}行` : `${reason}（${lines.join('・')}行目）`,
+      );
+      if (parsed.accounts.length === 0) {
+        showImport(`足せるアカウントがありませんでした${notes.length ? `（${notes.join('、')}）` : ''}`);
+        return;
+      }
+      const res = await send({ type: 'accounts.import', accounts: parsed.accounts });
+      if (!res.ok) {
+        showImport(`足せませんでした: ${res.error}`);
+        return;
+      }
+      const r = res.data;
+      const parts = [`${r.added}件を足しました`];
+      if (r.renewed) parts.push(`期限切れ・外されていた ${r.renewed}件を入れ直しました`);
+      const exists = r.skipped.filter((s) => s.reason === 'すでにあります').length;
+      if (exists) parts.push(`すでにある ${exists}件はそのままにしました`);
+      for (const s of r.skipped) if (s.reason !== 'すでにあります') notes.push(`${s.uid}: ${s.reason}`);
+      showImport(`${parts.join('。')}${notes.length ? `（足さなかったもの: ${notes.join('、')}）` : ''}`);
+      await refresh();
+    } catch (e) {
+      showImport(`読めませんでした: ${String((e as Error)?.message ?? e)}`);
+    } finally {
+      importButton.disabled = false;
+    }
+  });
 
   toggle.addEventListener('change', async () => {
     const res = await send({ type: 'settings.set', patch: { switchAccounts: toggle.checked } });
@@ -131,6 +206,16 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
 
         const trafficCell = document.createElement('td');
         trafficCell.textContent = trafficText(a, view.records[a.uid], current ? currentTraffic : null);
+        // 今使っているアカウントは画面が自分で /traffic を聞いているので、確認ボタンは出さない
+        if (!current) {
+          const check = document.createElement('button');
+          check.className = 'small';
+          check.textContent = '確認';
+          check.setAttribute('aria-label', `${a.name} の転送量を確かめる`);
+          check.style.marginLeft = '8px';
+          check.addEventListener('click', () => void checkTraffic(check, a.uid));
+          trafficCell.append(check);
+        }
 
         const expiry = expiryText(a);
         const expiryCell = document.createElement('td');

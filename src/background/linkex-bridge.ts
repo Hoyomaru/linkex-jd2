@@ -62,6 +62,11 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
     const progressStore = ((window as any).__linkexJd2WalkProgress ??= {}) as Record<string, any>;
     const progress = { files: 0, bytes: 0, folders: 0, requests: 0, done: false };
     progressStore[token] = progress;
+    // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
+    // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
+    const startedAt = Date.now();
+    const cancelStore = ((window as any).__linkexJd2WalkCancel ??= {}) as Record<string, number>;
+    const cancelled = () => (cancelStore[token] ?? 0) > startedAt;
 
     // すべての通信をまとめて concurrency 本までに抑える
     let running = 0;
@@ -82,6 +87,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
     const get = (path: string, params: unknown) =>
       limit(async () => {
         for (let attempt = 0; ; attempt++) {
+          if (cancelled()) throw new Error('cancelled');
           try {
             requests++;
             progress.requests = requests;
@@ -183,7 +189,10 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
 
     let files: WalkedFile[];
     try {
-      files = await walk({ folders: [], depth: 0 });
+      // 読んでいるあいだは Web Lock を持ち、裏に回っても Edge に凍結されないようにする（読み終えたら返す）
+      const run = walk({ folders: [], depth: 0 });
+      if (navigator.locks) void navigator.locks.request(`linkex-jd2-walk-${token}-${startedAt}`, () => run.catch(() => undefined));
+      files = await run;
     } finally {
       progress.done = true;
     }
@@ -198,6 +207,11 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
     }
     return { ok: false, error: String(e?.message ?? e), detail };
   }
+}
+
+/** linkexBridgeWalkShare で読んでいる最中の共有を止める（ページ内で実行。外の変数を参照してはいけない） */
+export function linkexBridgeCancelWalk(token: string): void {
+  ((window as any).__linkexJd2WalkCancel ??= {})[token] = Date.now();
 }
 
 export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult> {
@@ -333,6 +347,73 @@ export function linkexReadAccounts(now: number = Date.now()): AccountsSnapshot |
  * ほかのタブに知らせる（ページ内で実行）。外の変数や関数を参照してはいけない。
  * 切り替え先が無い・期限切れ・ログイン情報が無いときは、何も書き換えずに断る
  */
+/** linkexImportAccounts の結果 */
+export interface ImportAccountsResult {
+  ok: boolean;
+  added: number;
+  /** 期限切れ・Web版で外されていたので、新しいログイン情報で入れ直した数 */
+  renewed: number;
+  skipped: { uid: string; reason: string }[];
+  error?: string;
+}
+
+/**
+ * CSVから読んだアカウントを Web版の保存場所に足す（ページ内で実行。外の変数を参照してはいけない）。
+ * すでにあって期限内のもの・今使っているものは触らない。期限切れのものと、Web版で外したもの（ログイン情報が無い）は入れ直す
+ */
+export function linkexImportAccounts(
+  entries: { uid: string; email: string; token: string; refreshToken: string; stampAt: number }[],
+  now: number,
+): ImportAccountsResult {
+  const KEY = 'linkex_user_cache_v1';
+  /** Web版の REFRESH_TOKEN_MEMORY_MS（shared/accounts.ts と同じ値） */
+  const MEMORY_MS = 480 * 60 * 60 * 1000;
+  const result: ImportAccountsResult = { ok: true, added: 0, renewed: 0, skipped: [] };
+  let root: any;
+  try {
+    const raw = localStorage.getItem(KEY);
+    root = raw === null ? {} : JSON.parse(raw);
+  } catch {
+    return { ...result, ok: false, error: 'Linkexの保存場所が読めませんでした' };
+  }
+  if (!root || typeof root !== 'object') return { ...result, ok: false, error: 'Linkexの保存場所が読めませんでした' };
+  const users: Record<string, any> = { ...(root.users && typeof root.users === 'object' ? root.users : {}) };
+  for (const e of entries) {
+    const old = users[e.uid] && typeof users[e.uid] === 'object' ? users[e.uid] : null;
+    if (e.uid === root.currentUid) {
+      result.skipped.push({ uid: e.uid, reason: '今使っているアカウントです' });
+      continue;
+    }
+    if (old) {
+      const cred = old.credentials && typeof old.credentials === 'object' ? old.credentials : {};
+      const hasSecret = !!cred.token || !!cred.refreshToken;
+      const stamp = typeof cred.refreshTokenUpdatedAt === 'number' ? cred.refreshTokenUpdatedAt : (old._meta?.updatedAt ?? 0);
+      const fresh = typeof stamp === 'number' && Number.isFinite(stamp) && (stamp === 0 || now - stamp <= MEMORY_MS);
+      if (hasSecret && fresh) {
+        result.skipped.push({ uid: e.uid, reason: 'すでにあります' });
+        continue;
+      }
+    }
+    const meta = old?._meta && typeof old._meta === 'object' ? old._meta : {};
+    const profile = old?.profile && typeof old.profile === 'object' ? old.profile : {};
+    users[e.uid] = {
+      ...(old ?? {}),
+      profile: { nickname: '', ...profile, uid: e.uid, email: profile.email || e.email || undefined },
+      credentials: {
+        ...(e.token ? { token: e.token } : {}),
+        refreshToken: e.refreshToken,
+        refreshTokenUpdatedAt: e.stampAt,
+      },
+      sessionStatus: 'logged_out',
+      _meta: { ...meta, addedAt: now, updatedAt: now, version: meta.version ?? 1 },
+    };
+    if (old) result.renewed++;
+    else result.added++;
+  }
+  if (result.added + result.renewed > 0) localStorage.setItem(KEY, JSON.stringify({ ...root, users }));
+  return result;
+}
+
 export function linkexSwitchAccount(
   toUid: string,
   now: number,

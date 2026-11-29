@@ -230,6 +230,8 @@ export async function walkViaFrame(
     const run = send<WalkResult | undefined>({ kind: 'walk', token, concurrency }, 30 * 60_000).catch(() => undefined);
     const result = await Promise.race([run, stalled]);
     if (result === 'stalled' || !result) {
+      // 埋め込みの中で読み続けないよう止めておく（届かなくても構わない）
+      void send({ kind: 'cancelWalk', token }, 3_000).catch(() => undefined);
       markDown('共有の読み込み中に応答がなくなりました');
       return null;
     }

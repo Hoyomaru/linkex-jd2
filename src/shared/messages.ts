@@ -1,4 +1,6 @@
 import type { AccountRecords, AccountsSnapshot, AccountWarning } from './accounts';
+import type { ImportAccount } from './account-import';
+import type { ImportAccountsResult } from '../background/linkex-bridge';
 import { describeError } from './error-text';
 import type { Settings } from './settings';
 import type { WalkedFile } from './walk';
@@ -41,6 +43,10 @@ export type Request =
   | { type: 'accounts.setEnabled'; uid: string; on: boolean }
   /** 一覧から消えたアカウントの記録を消す（知らせを出さなくする） */
   | { type: 'accounts.forget'; uid: string }
+  /** CSVから読んだアカウントを Linkex Web版の保存場所に足す */
+  | { type: 'accounts.import'; accounts: ImportAccount[] }
+  /** 今使っていないアカウントの転送量を、切り替えずに確かめる（uid が無ければ全部） */
+  | { type: 'accounts.checkTraffic'; uid?: string }
   | { type: 'settings.set'; patch: Partial<Settings> };
 
 /**
@@ -79,6 +85,8 @@ export interface ResponseMap {
   'accounts.list': AccountsView;
   'accounts.setEnabled': void;
   'accounts.forget': void;
+  'accounts.import': ImportAccountsResult;
+  'accounts.checkTraffic': { checked: number; failed: { uid: string; name: string; reason: string }[] };
 }
 
 /** accounts.list の応答 */

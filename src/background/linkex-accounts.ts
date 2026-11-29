@@ -5,7 +5,8 @@
  */
 import { RECHECK_MS, TRAFFIC_WINDOW_MS, type AccountRecord, type AccountRecords, type AccountsSnapshot } from '../shared/accounts';
 import type { RefreshResult, TrafficResult } from '../content/account-ops';
-import { linkexReadAccounts, linkexSwitchAccount } from './linkex-bridge';
+import type { ImportAccount } from '../shared/account-import';
+import { linkexImportAccounts, linkexReadAccounts, linkexSwitchAccount, type ImportAccountsResult } from './linkex-bridge';
 import { frameRequest, refreshFrame } from './linkex-frame';
 import { runInLinkexTab } from './linkex-tab';
 
@@ -49,6 +50,22 @@ export async function switchAccount(toUid: string): Promise<{ ok: true; fromUid:
   const after = await readAccounts({ fresh: true });
   if (after?.currentUid !== toUid) return { ok: false, error: '切り替えた後の確認で、今のアカウントが変わっていませんでした' };
   return { ok: true, fromUid: res.value.fromUid };
+}
+
+/**
+ * CSVから読んだアカウントを Web版の保存場所に足す。ログイン情報は Linkex のページに渡すだけで、拡張機能には残さない
+ */
+export async function importAccounts(entries: ImportAccount[]): Promise<ImportAccountsResult> {
+  const now = Date.now();
+  const res =
+    (await frameRequest<ImportAccountsResult>({ kind: 'importAccounts', entries, now })) ??
+    (await runInLinkexTab(linkexImportAccounts, [entries, now]));
+  if (!res?.value) throw new Error('Linkexのページから返事がありません（Linkexにログインしているか確かめてください）');
+  if (!res.value.ok) throw new Error(res.value.error ?? 'Linkexの保存場所に書けませんでした');
+  cached = null;
+  // 足したアカウントを一覧の記録に載せる（名前を覚えておく）
+  await readAccounts({ fresh: true });
+  return res.value;
 }
 
 /** 一覧の覚えを捨てる（手で切り替えられたときなど） */
