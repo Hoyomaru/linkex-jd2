@@ -121,6 +121,8 @@ export interface AddFilesResult {
   /** 追加したファイルの合計バイト数（サイズ不明は0として数える） */
   addedBytes: number;
   alreadyQueued: number;
+  /** 中身が同じため入れなかった件数（同じ共有の別の場所・キューにある件・ダウンロード済みと同じ中身） */
+  sameContent: number;
 }
 
 /** queue.add（共有URLを読んでキューに追加）の応答 */

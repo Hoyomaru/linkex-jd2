@@ -116,6 +116,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       const r = res.data;
       const parts = [r.added ? `${r.added}件（${formatBytes(r.addedBytes)}）を追加しました` : '追加はありません'];
       if (r.alreadyQueued) parts.push(`すでにあった ${r.alreadyQueued}件`);
+      if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
       if (r.invalid.length) parts.push(`読めなかったURL ${r.invalid.length}件`);
       if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件（${r.failed[0].error}）`);
       if (r.added > 0 && $<HTMLInputElement>('add-autostart').checked && engine?.paused !== false) {

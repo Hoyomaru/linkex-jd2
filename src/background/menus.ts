@@ -49,6 +49,7 @@ async function addFromMenu(text: string): Promise<void> {
     const r = await enqueueShares(urls.join('\n'));
     const parts = [`${r.added}件（${formatBytes(r.addedBytes)}）を追加しました`];
     if (r.alreadyQueued) parts.push(`すでにあった ${r.alreadyQueued}件`);
+    if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
     if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件`);
     const { autoStartOnAdd } = await loadSettings();
     if (r.added > 0 && autoStartOnAdd && (await readEngine()).paused) {

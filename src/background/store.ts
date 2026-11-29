@@ -146,6 +146,11 @@ async function loadHashes(): Promise<Hashes> {
   return hashCache;
 }
 
+/** ダウンロード済みの中身のハッシュ（キューに入れるときに、同じ中身を除くために使う） */
+export async function downloadedHashes(): Promise<Set<string>> {
+  return new Set(Object.keys(await loadHashes()));
+}
+
 /** その中身をダウンロード済みか */
 export async function isDownloaded(hash: string): Promise<boolean> {
   return Boolean((await loadHashes())[hash]);

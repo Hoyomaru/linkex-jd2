@@ -56,6 +56,21 @@ export function withNumber(name: string, n: number): string {
 }
 
 /**
+ * 同じ共有の中で、同じ中身（ハッシュ）が前に出てきたファイルの ID を返す。
+ * 名前やフォルダが違っても中身が同じなら、最初の1件だけを残すために使う（ハッシュが分からないものは比べない）
+ */
+export function laterCopies(files: { id: string; hash: string | null }[]): Set<string> {
+  const seen = new Set<string>();
+  const later = new Set<string>();
+  for (const file of files) {
+    if (!file.hash) continue;
+    if (seen.has(file.hash)) later.add(file.id);
+    else seen.add(file.hash);
+  }
+  return later;
+}
+
+/**
  * 共有の中身が全部1つのフォルダの下にあれば、そのフォルダ名を返す（なければ null）。
  * 「選んで追加」で一部だけ追加しても保存先がそろうよう、共有全体のファイルで判定する
  */

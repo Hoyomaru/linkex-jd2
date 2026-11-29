@@ -14,7 +14,7 @@ import {
   type QueueItem,
 } from '../shared/queue';
 import { parseShareToken } from '../shared/share-url';
-import { matchesQuery } from '../shared/files';
+import { laterCopies, matchesQuery } from '../shared/files';
 import { crumbPath } from '../shared/share-crumbs';
 import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { engineView } from '../ui/live';
@@ -437,6 +437,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   let queued = new Map<string, QueueItem>();
   /** ほかの共有の件のうち、キューに入っている中身のハッシュ（→ その件） */
   let queuedHashes = new Map<string, QueueItem>();
+  /** 一覧のファイルのうち、同じ中身が一覧の前のほうにあるもの（追加しても入らないので選べなくする） */
+  let copies = new Set<string>();
   /** ダウンロード済みの記録にある中身のハッシュ。「選んで追加」を開いたときに読む */
   let downloaded: Set<string> | null = null;
   const filters = q<HTMLDivElement>('.filters');
@@ -444,9 +446,13 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   /** 「選んで追加」の種類の絞り込み（null ならすべて） */
   let kind: FileKind | null = null;
 
-  const afterAdd = async (added: number, addedBytes: number, already: number) => {
-    let text = `${added}件（${formatBytes(addedBytes)}）をキューに追加しました${already ? `（すでにあった ${already}件）` : ''}`;
-    if (added === 0 && already > 0) text = `すべてキューに入っています（${already}件）`;
+  const afterAdd = async (r: { added: number; addedBytes: number; alreadyQueued: number; sameContent: number }) => {
+    const { added, addedBytes, alreadyQueued: already, sameContent } = r;
+    const notes: string[] = [];
+    if (already) notes.push(`すでにあった ${already}件`);
+    if (sameContent) notes.push(`同じ中身のため省いた ${sameContent}件`);
+    let text = `${added}件（${formatBytes(addedBytes)}）をキューに追加しました${notes.length ? `（${notes.join('・')}）` : ''}`;
+    if (added === 0 && already > 0 && !sameContent) text = `すべてキューに入っています（${already}件）`;
     let ok = true;
     if (autostart.checked && added > 0) {
       const res = await send({ type: 'queue.start' });
@@ -515,14 +521,15 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
    * キューに入っているファイルと、同じ中身をもう落としてあるファイルに印を付けて、選べないようにする
    * （落とし済みの中身は、追加しても「重複のため省略」になるため）。印を付けた件数を返す
    */
-  const markQueued = (): { queued: number; downloaded: number } => {
-    const marked = { queued: 0, downloaded: 0 };
+  const markQueued = (): { queued: number; downloaded: number; copies: number } => {
+    const marked = { queued: 0, downloaded: 0, copies: 0 };
     for (const r of rows) {
       const { file, row, box, tag } = r;
       const item = queued.get(file.id);
       const sameHash = !item && file.hash ? queuedHashes.get(file.hash) : undefined;
       const done = !item && !sameHash && file.hash !== null && downloaded?.has(file.hash) === true;
-      const blocked = Boolean(item || sameHash || done);
+      const copy = !item && !sameHash && !done && copies.has(file.id);
+      const blocked = Boolean(item || sameHash || done || copy);
       let text = '';
       let ng = false;
       if (item) {
@@ -530,11 +537,15 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
         ng = GROUP_OF[item.state] === 'error';
         marked.queued++;
       } else if (sameHash) {
-        text = `同じ中身が別の共有でキューにあり（${STATE_LABELS[sameHash.state]}）`;
+        const where = sameHash.shareToken === token ? 'この共有の別の場所' : '別の共有';
+        text = `同じ中身が${where}でキューにあり（${STATE_LABELS[sameHash.state]}）`;
         marked.queued++;
       } else if (done) {
         text = '同じ中身をダウンロード済み';
         marked.downloaded++;
+      } else if (copy) {
+        text = '同じ中身がこの一覧の前のほうにあり';
+        marked.copies++;
       }
       // 変わった行だけ書き換える（キューは処理中に何度も変わり、そのたびに全行を書き直すと重い）
       const key = `${blocked ? 1 : 0}${done || item?.state === 'done' ? 1 : 0}${ng ? 1 : 0}${text}`;
@@ -638,7 +649,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       );
       if (!res.ok) throw new Error(res.error);
       if (res.data.failed.length) throw new Error(`読み込めませんでした: ${res.data.failed[0].error}`);
-      await afterAdd(res.data.added, res.data.addedBytes, res.data.alreadyQueued);
+      await afterAdd(res.data);
     }),
   );
 
@@ -656,6 +667,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     if (!res.ok) throw new Error(res.error);
     {
       walked = res.data;
+      copies = laterCopies(walked.files);
       downloaded = new Set(Object.keys((stored[HASHES_KEY] as Record<string, unknown> | undefined) ?? {}));
       // 「この共有」の欄は共有全体の大きさなので、フォルダから読んだときは書き換えない
       if (path) showFolderSize(walked.files, path);
@@ -703,6 +715,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       const notes: string[] = [];
       if (marked.queued) notes.push(`${marked.queued}件はキューにあり`);
       if (marked.downloaded) notes.push(`${marked.downloaded}件はダウンロード済み`);
+      if (marked.copies) notes.push(`${marked.copies}件は同じ中身が一覧の前のほうにあり`);
       setStatus(notes.length ? `うち ${notes.join('・')}` : '');
     }
   };
@@ -738,7 +751,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       });
       if (!res.ok) throw new Error(res.error);
       // 一覧は閉じずに残し、続けて選べるようにする（追加した行は、キューの更新で「キューにあり」になり選べなくなる）
-      await afterAdd(res.data.added, res.data.addedBytes, res.data.alreadyQueued);
+      await afterAdd(res.data);
     }),
   );
 
@@ -805,7 +818,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
         collapseRoot: res.data.collapseRoot,
       });
       if (!added.ok) throw new Error(added.error);
-      await afterAdd(added.data.added, added.data.addedBytes, added.data.alreadyQueued);
+      await afterAdd(added.data);
     }),
   );
   folderPick.addEventListener('click', () =>
@@ -823,7 +836,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       queued = new Map(all.filter((i) => i.shareToken === token).map((i) => [i.sourceFileId, i]));
       // 省略した件は、ほかの件と同じ中身だったもの。印の元にはしない
       queuedHashes = new Map(
-        all.filter((i) => i.shareToken !== token && i.hash && i.state !== 'skipped').map((i) => [i.hash!, i]),
+        // この共有の件も入れる（名前やフォルダが違っても同じ中身なら、追加しても入らない）。ファイルそのものの件は先に見分ける
+        all.filter((i) => i.hash && i.state !== 'skipped').map((i) => [i.hash!, i]),
       );
       if (walked && !list.hidden) markQueued();
     },
