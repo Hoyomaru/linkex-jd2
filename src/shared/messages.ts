@@ -15,7 +15,8 @@ export type Request =
   | { type: 'jd.active' }
   | { type: 'cdn.probe'; url: string }
   | { type: 'queue.add'; text: string }
-  | { type: 'share.walk'; token: string }
+  /** path: 共有のいちばん上からのフォルダ名の並び。あればそのフォルダから下だけを読む */
+  | { type: 'share.walk'; token: string; path?: string[] }
   | {
       type: 'queue.addFiles';
       token: string;
@@ -64,7 +65,8 @@ export interface ResponseMap {
   'jd.active': JdLive;
   'cdn.probe': { status: number; contentRange: string | null };
   'queue.add': EnqueueResult;
-  'share.walk': { shareName: string; files: WalkedFile[] };
+  /** collapseRoot: 共有名の段を飛ばして保存するか（queue.addFiles にそのまま渡す） */
+  'share.walk': { shareName: string; files: WalkedFile[]; collapseRoot: boolean };
   'queue.addFiles': AddFilesResult;
   'dashboard.open': true;
   'events.clear': void;

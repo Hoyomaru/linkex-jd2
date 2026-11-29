@@ -24,15 +24,26 @@ export type BridgeResult =
 
 
 export type WalkResult =
-  | { ok: true; shareName: string; files: WalkedFile[]; requests: number }
+  | {
+      ok: true;
+      shareName: string;
+      files: WalkedFile[];
+      requests: number;
+      /**
+       * フォルダから読んだときだけ：共有のいちばん上がフォルダ1つだけ（ファイルなし）なら true。
+       * 共有名の段を飛ばして保存するかを、共有全体のときと同じにそろえるために使う
+       */
+      collapseRoot?: boolean;
+    }
   | { ok: false; error: string; detail?: unknown };
 
 /**
  * 共有の中身をフォルダごとにたどり、ファイルを全部集める（ページ内で実行）。
  * ページとのやり取りを1回にまとめ、フォルダは数本ずつ並行して読む。
+ * path（共有のいちばん上からのフォルダ名の並び）があれば、名前を1段ずつたどってそのフォルダを決め、そこから下だけを読む。
  * linkexBridgeCall と同じく、外の変数や関数を参照してはいけない。
  */
-export async function linkexBridgeWalkShare(token: string, concurrency: number): Promise<WalkResult> {
+export async function linkexBridgeWalkShare(token: string, concurrency: number, path: string[] = []): Promise<WalkResult> {
   try {
     // ドライブのページでも共有ページでも動く。共有の中身はログインなしで読めるので、
     // 共有ページ（/landing/assets/js/index-*.js）の通信用の部品でもよい
@@ -227,17 +238,51 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
       return [...pages.flatMap((p) => p.own), ...children.flat()];
     };
 
+    /** フォルダの中を全ページ読み、その直下の項目を返す（名前をたどるため） */
+    const listAll = async (id: string | undefined): Promise<any[]> => {
+      const items: any[] = [];
+      for (let page = 1; page <= 500; page++) {
+        const data = await fetchPage({ id, folders: [], depth: 0 }, page);
+        const list: any[] = Array.isArray(data?.list) ? data.list : [];
+        items.push(...list.map((item) => (item && typeof item === 'object' && item.file && typeof item.file === 'object' ? item.file : item)));
+        const hasNext = data?.pagination?.hasNext ?? list.length >= PAGE_SIZE;
+        if (!hasNext || list.length === 0) break;
+      }
+      return items;
+    };
+    const isFolder = (f: any) => {
+      const t = String(f?.type ?? f?.fileType ?? '').toLowerCase();
+      return t === 'folder' || t === 'dir' || f?.isDir === true || f?.isFolder === true;
+    };
+
+    // path があれば、いちばん上から名前を1段ずつたどる。同じ段に同じ名前が2つ以上あれば決められないので失敗にする
+    let start: Job = { folders: [], depth: 0 };
+    let collapseRoot: boolean | undefined;
+    if (path.length > 0) {
+      let id: string | undefined;
+      for (let i = 0; i < path.length; i++) {
+        const items = await listAll(id);
+        if (i === 0) collapseRoot = items.length === 1 && isFolder(items[0]);
+        const hits = items.filter((f) => f?.id && isFolder(f) && String(f.name ?? '').trim() === path[i]);
+        if (hits.length === 0) return { ok: false, error: 'folder_not_found' };
+        if (hits.length > 1) return { ok: false, error: 'folder_ambiguous' };
+        id = String(hits[0].id);
+      }
+      // 保存先は共有全体のときと同じにするため、フォルダの並びは共有のいちばん上から持つ
+      start = { id, folders: path, depth: path.length };
+    }
+
     let files: WalkedFile[];
     try {
       // 読んでいるあいだは Web Lock を持ち、裏に回っても Edge に凍結されないようにする（読み終えたら返す）
-      const run = walk({ folders: [], depth: 0 });
+      const run = walk(start);
       if (navigator.locks) void navigator.locks.request(`linkex-jd2-walk-${token}-${startedAt}`, () => run.catch(() => undefined));
       files = await run;
     } finally {
       progress.done = true;
     }
 
-    return { ok: true, shareName, files, requests };
+    return { ok: true, shareName, files, requests, ...(collapseRoot === undefined ? {} : { collapseRoot }) };
   } catch (e: any) {
     let detail: unknown = null;
     try {

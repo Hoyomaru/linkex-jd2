@@ -4,6 +4,8 @@
  * 知らないエラーはそのまま返す。
  */
 const TEXTS: Record<string, string> = {
+  folder_not_found: 'このフォルダが共有の中に見つかりませんでした。共有ページを読み込み直してから、もう一度試してください',
+  folder_ambiguous: '同じ名前のフォルダが同じ場所に複数あるため、どれか決められません。共有全体から選んで追加してください',
   tab_unresponsive: 'Linkexのタブが応答しません。Linkexのタブを一度表示してから、もう一度試してください',
   no_result: 'Linkexのページから返事がありませんでした。もう一度試してください（続くときはLinkexのタブを読み込み直してください）',
   index_not_found:

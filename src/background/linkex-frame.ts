@@ -206,6 +206,7 @@ interface FrameDiag {
 export async function walkViaFrame(
   token: string,
   concurrency: number,
+  path: string[],
   onProgress: (p: { files: number; bytes: number; folders: number; waitSec?: number }) => void,
 ): Promise<WalkResult | null> {
   if (!(await ensureFrame())) return null;
@@ -227,7 +228,7 @@ export async function walkViaFrame(
         if (Date.now() - lastAlive > WALK_STALL_MS) resolve('stalled');
       }, 1000);
     });
-    const run = send<WalkResult | undefined>({ kind: 'walk', token, concurrency }, 30 * 60_000).catch(() => undefined);
+    const run = send<WalkResult | undefined>({ kind: 'walk', token, concurrency, path }, 30 * 60_000).catch(() => undefined);
     const result = await Promise.race([run, stalled]);
     if (result === 'stalled' || !result) {
       // 埋め込みの中で読み続けないよう止めておく（届かなくても構わない）

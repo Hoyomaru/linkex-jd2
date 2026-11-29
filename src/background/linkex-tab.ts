@@ -232,20 +232,26 @@ const walkCache = new Map<string, { at: number; promise: Promise<WalkResult> }>(
  */
 export function walkShareInTab(
   token: string,
-  opts: { fresh?: boolean; pageTabId?: number } = {},
+  opts: { fresh?: boolean; pageTabId?: number; path?: string[] } = {},
 ): Promise<WalkResult> {
-  const cached = walkCache.get(token);
+  const path = opts.path ?? [];
+  // 共有全体とその中のフォルダは別々に覚える
+  const key = [token, ...path].join('\u0000');
+  const cached = walkCache.get(key);
   if (cached && !opts.fresh && Date.now() - cached.at < WALK_CACHE_MS) return cached.promise;
-  const promise = doWalk(token, opts.pageTabId).then((res) => {
-    if (!res.ok) walkCache.delete(token); // 失敗は覚えない
+  const promise = doWalk(token, opts.pageTabId, path).then((res) => {
+    if (!res.ok) walkCache.delete(key); // 失敗は覚えない
     return res;
   });
-  walkCache.set(token, { at: Date.now(), promise });
+  walkCache.set(key, { at: Date.now(), promise });
   for (const [key, entry] of walkCache) {
     if (Date.now() - entry.at > WALK_CACHE_MS) walkCache.delete(key);
   }
   return promise;
 }
+
+/** フォルダから読むときの失敗で、ほかの場所で読み直しても変わらないもの */
+const FOLDER_ERRORS = new Set(['folder_not_found', 'folder_ambiguous']);
 
 const isSharePage = (url: string | undefined) =>
   !!url && /^https:\/\/(www\.)?(linkex\.io\/f|l2e\.click\/d)\//.test(url);
@@ -255,20 +261,23 @@ const isSharePage = (url: string | undefined) =>
  * 埋め込みが使えなければ、頼んできた共有ページの中で読む（共有の中身はログインなしで読める）。
  * それもだめならドライブの固定タブで読む。
  */
-async function doWalk(token: string, pageTabId?: number, concurrency = 6): Promise<WalkResult> {
+async function doWalk(token: string, pageTabId: number | undefined, path: string[], concurrency = 6): Promise<WalkResult> {
   const startedAt = Date.now();
   const state = { finished: false };
   let where = '裏の埋め込みページ';
   try {
-    let result: WalkResult | null = await walkViaFrame(token, concurrency, (p) => {
+    let result: WalkResult | null = await walkViaFrame(token, concurrency, path, (p) => {
       if (!state.finished) void setProgress(token, { ...p, at: Date.now() });
     });
+    // フォルダが見つからない・決められないのは、どこで読んでも同じなので、ほかの場所で読み直さない
+    if (result && !result.ok && FOLDER_ERRORS.has(result.error)) return result;
     if (result && !result.ok) void logEvent('warn', `埋め込みページで共有を読めませんでした: ${result.error}`);
     if (!result?.ok && pageTabId !== undefined) {
       const tab = await chrome.tabs.get(pageTabId).catch(() => undefined);
       if (isSharePage(tab?.url)) {
         where = '共有ページ';
-        result = await walkIn(pageTabId, token, concurrency, state);
+        result = await walkIn(pageTabId, token, concurrency, path, state);
+        if (!result.ok && FOLDER_ERRORS.has(result.error)) return result;
         if (!result.ok) void logEvent('warn', `共有ページで共有を読めませんでした: ${result.error}`);
       }
     }
@@ -277,10 +286,10 @@ async function doWalk(token: string, pageTabId?: number, concurrency = 6): Promi
       where = 'Linkexのタブ';
       await setProgress(token, { phase: 'tab', files: 0, bytes: 0, folders: 0, at: Date.now() });
       const tabId = await ensureLinkexTab();
-      result = await walkIn(tabId, token, concurrency, state);
+      result = await walkIn(tabId, token, concurrency, path, state);
       if (!result.ok && result.error === 'index_not_found') {
         await sleep(1500);
-        result = await walkIn(tabId, token, concurrency, state);
+        result = await walkIn(tabId, token, concurrency, path, state);
       }
     }
     const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -288,7 +297,7 @@ async function doWalk(token: string, pageTabId?: number, concurrency = 6): Promi
       const folders = new Set(result.files.map((f) => f.folders.join('/'))).size;
       void logEvent(
         'info',
-        `共有を読み込み: ${result.files.length}件・フォルダ ${folders}・通信 ${result.requests}回・${sec}秒（${where}で）`,
+        `${path.length ? `共有の中のフォルダ（${path.length}段目）を` : '共有を'}読み込み: ${result.files.length}件・フォルダ ${folders}・通信 ${result.requests}回・${sec}秒（${where}で）`,
       );
     }
     return result;
@@ -302,7 +311,13 @@ async function doWalk(token: string, pageTabId?: number, concurrency = 6): Promi
 const WALK_STALL_MS = 20_000;
 
 /** 指定したタブの中で共有をたどる。そのあいだ、途中経過を拾って storage に書く */
-async function walkIn(tabId: number, token: string, concurrency: number, state: { finished: boolean }): Promise<WalkResult> {
+async function walkIn(
+  tabId: number,
+  token: string,
+  concurrency: number,
+  path: string[],
+  state: { finished: boolean },
+): Promise<WalkResult> {
   let lastAlive = Date.now();
   let stallTimer: ReturnType<typeof setInterval> | undefined;
   const timer = setInterval(async () => {
@@ -315,7 +330,7 @@ async function walkIn(tabId: number, token: string, concurrency: number, state: 
       }, 1000);
     });
     const run = chrome.scripting
-      .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeWalkShare, args: [token, concurrency] })
+      .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeWalkShare, args: [token, concurrency, path] })
       .then(([injection]) => (injection?.result as WalkResult | undefined) ?? { ok: false as const, error: 'no_result' });
     const result = await Promise.race([run, stalled]);
     if (!result.ok && result.error === 'tab_unresponsive') {

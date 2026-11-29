@@ -17,7 +17,7 @@ import { accountTraffic, findDriveClient, refreshAccount } from './account-ops';
 export type FrameRequest =
   | { kind: 'ping' }
   | { kind: 'call'; req: BridgeRequest }
-  | { kind: 'walk'; token: string; concurrency: number }
+  | { kind: 'walk'; token: string; concurrency: number; path?: string[] }
   | { kind: 'progress'; token: string }
   /** 読んでいる最中の共有を止める（あきらめて別の場所で読み直すとき） */
   | { kind: 'cancelWalk'; token: string }
@@ -96,7 +96,7 @@ async function handle(body: FrameRequest): Promise<unknown> {
       };
     }
     case 'walk':
-      return linkexBridgeWalkShare(body.token, body.concurrency);
+      return linkexBridgeWalkShare(body.token, body.concurrency, body.path ?? []);
     case 'cancelWalk':
       linkexBridgeCancelWalk(body.token);
       return { ok: true };

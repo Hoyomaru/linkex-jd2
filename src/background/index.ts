@@ -15,6 +15,7 @@ import { installOriginRule } from './origin-rule';
 import { checkTrafficNow, maintainAccounts } from './account-maintenance';
 import { importAccounts, loadRecords, readAccounts, updateRecord } from './linkex-accounts';
 import { accountWarnings } from '../shared/accounts';
+import { singleTopFolder } from '../shared/files';
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
   handle(message, sender.tab?.id)
@@ -131,9 +132,10 @@ const handlers: Handlers = {
 
   'queue.add': (req, pageTabId) => enqueueShares(req.text, pageTabId),
   'share.walk': async (req, pageTabId) => {
-    const res = await walkShareInTab(req.token, { pageTabId });
+    const res = await walkShareInTab(req.token, { pageTabId, path: req.path });
     if (!res.ok) throw new Error(res.error);
-    return { shareName: res.shareName, files: res.files };
+    // 共有全体を読んだときは、ファイルが全部1つのフォルダの下にあるかで決める（フォルダから読んだときはページが決める）
+    return { shareName: res.shareName, files: res.files, collapseRoot: res.collapseRoot ?? singleTopFolder(res.files) !== null };
   },
   'queue.addFiles': (req) =>
     addWalkedToQueue([{ token: req.token, shareName: req.shareName, files: req.files, collapseRoot: req.collapseRoot }]),
