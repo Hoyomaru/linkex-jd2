@@ -14,7 +14,8 @@ import {
   type QueueItem,
 } from '../shared/queue';
 import { parseShareToken } from '../shared/share-url';
-import { matchesQuery, singleTopFolder } from '../shared/files';
+import { matchesQuery } from '../shared/files';
+import { crumbPath } from '../shared/share-crumbs';
 import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { engineView } from '../ui/live';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
@@ -97,6 +98,9 @@ button[data-icon="pause"]::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 1
 .share .label { font-size: 11px; color: var(--muted); font-weight: 600; }
 .share .value { font-weight: 700; font-variant-numeric: tabular-nums; }
 .actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
+.folder { display: grid; gap: 6px; }
+.folder[hidden] { display: none; }
+.folder-line .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .check { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; font-size: 12px; }
 .status { color: var(--muted); white-space: pre-wrap; font-size: 12px; }
 .status:empty { display: none; }
@@ -190,6 +194,16 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
         <div class="actions">
           <button class="primary" data-act="all">全部キューに追加</button>
           <button data-act="pick">選んで追加</button>
+        </div>
+        <div class="folder" hidden>
+          <div class="share folder-line">
+            <span class="label">このフォルダ</span>
+            <span class="value folder-name"></span>
+          </div>
+          <div class="actions">
+            <button class="primary" data-act="folder-all">このフォルダを全部追加</button>
+            <button data-act="folder-pick">このフォルダから選ぶ</button>
+          </div>
         </div>
         <label class="check"><input type="checkbox" data-act="autostart" checked /> 追加したら開始する</label>
         <input type="search" class="search" placeholder="ファイル名・フォルダ名で絞り込み" aria-label="ファイルを検索" hidden />
@@ -306,6 +320,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     dispose: () => {
       chrome.storage.onChanged.removeListener(onStorage);
       statusView.dispose();
+      adding.dispose();
     },
   };
 }
@@ -408,6 +423,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   setHashes: (hashes: Record<string, unknown>) => void;
   /** 共有を読んでいる途中の件数（読んでいる最中だけ表示する） */
   onWalkProgress: (p: WalkProgress | undefined) => void;
+  dispose: () => void;
 } {
   const list = q<HTMLDivElement>('.list');
   const pickActions = q<HTMLDivElement>('.pick-actions');
@@ -415,7 +431,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   const autostart = q<HTMLInputElement>('[data-act="autostart"]');
   const selectAll = q<HTMLInputElement>('[data-act="select-all"]');
   const search = q<HTMLInputElement>('.search');
-  let walked: { shareName: string; files: WalkedFile[] } | null = null;
+  /** 一覧に出している読み取り結果。collapseRoot は追加するときにそのまま渡す（全体から選んでもフォルダから選んでも保存先がそろう） */
+  let walked: { shareName: string; files: WalkedFile[]; collapseRoot: boolean } | null = null;
   /** このリンクのファイルで、キューに入っているもの（共有側のID → 件） */
   let queued = new Map<string, QueueItem>();
   /** ほかの共有の件のうち、キューに入っている中身のハッシュ（→ その件） */
@@ -449,8 +466,9 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   };
 
   // ---------- 共有の中身を読む ----------
-  /** 読み込み中か（途中経過を表示するため） */
+  /** 読み込み中か（途中経過を表示するため）。読んでいるもの（共有・フォルダ）の呼び名 */
   let loading = false;
+  let loadingWhat = '共有';
   /** 押す前（マウスを乗せたとき）に読み始めておく。結果は Service Worker が覚えていて、押したときに使われる */
   let prefetched = false;
   const prefetch = () => {
@@ -461,9 +479,10 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       else prefetched = false;
     });
   };
-  const withLoading = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const withLoading = async <T>(fn: () => Promise<T>, what = '共有'): Promise<T> => {
     loading = true;
-    setStatus('共有の中身を読み込み中…');
+    loadingWhat = what;
+    setStatus(`${what}の中身を読み込み中…`);
     try {
       return await fn();
     } finally {
@@ -628,16 +647,19 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     b.addEventListener('pointerenter', prefetch);
     b.addEventListener('focus', prefetch);
   }
-  pickButton.addEventListener('click', () =>
-    busy(pickButton, async () => {
-      const [res, stored] = await Promise.all([
-        withLoading(() => send({ type: 'share.walk', token })),
-        chrome.storage.local.get(HASHES_KEY),
-      ]);
-      if (!res.ok) throw new Error(res.error);
+  /** 「選んで追加」の一覧を開く。path があれば、そのフォルダから下だけを出す */
+  const openPick = async (path?: string[]) => {
+    const [res, stored] = await Promise.all([
+      withLoading(() => send({ type: 'share.walk', token, ...(path ? { path } : {}) }), path ? 'フォルダ' : '共有'),
+      chrome.storage.local.get(HASHES_KEY),
+    ]);
+    if (!res.ok) throw new Error(res.error);
+    {
       walked = res.data;
       downloaded = new Set(Object.keys((stored[HASHES_KEY] as Record<string, unknown> | undefined) ?? {}));
-      showShareSize(walked.files);
+      // 「この共有」の欄は共有全体の大きさなので、フォルダから読んだときは書き換えない
+      if (path) showFolderSize(walked.files, path);
+      else showShareSize(walked.files);
       // 何万件もあると、引数に広げて渡すだけで「Maximum call stack size exceeded」になるので、まとめてから入れる
       const fragment = document.createDocumentFragment();
       rows = walked.files.map((f) => {
@@ -682,8 +704,9 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       if (marked.queued) notes.push(`${marked.queued}件はキューにあり`);
       if (marked.downloaded) notes.push(`${marked.downloaded}件はダウンロード済み`);
       setStatus(notes.length ? `うち ${notes.join('・')}` : '');
-    }),
-  );
+    }
+  };
+  pickButton.addEventListener('click', () => busy(pickButton, () => openPick()));
 
   // チェックの変化は一覧でまとめて受ける（何万行それぞれに受け手を付けない）
   list.addEventListener('change', updatePickCount);
@@ -710,8 +733,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
         token,
         shareName: walked.shareName,
         files,
-        // 選んだ分だけでなく共有全体で判定する（選び方で保存先が変わらないように）
-        collapseRoot: singleTopFolder(walked.files) !== null,
+        // 選んだ分ではなく共有全体で決めた値を使う（選び方で保存先が変わらないように）
+        collapseRoot: walked.collapseRoot,
       });
       if (!res.ok) throw new Error(res.error);
       // 一覧は閉じずに残し、続けて選べるようにする（追加した行は、キューの更新で「キューにあり」になり選べなくなる）
@@ -719,7 +742,83 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     }),
   );
 
+  // ---------- 今開いているフォルダ ----------
+  /** 共有ページで今開いているフォルダ（共有のいちばん上からの名前の並び）。いちばん上・分からないときは null */
+  let folderPath: string[] | null = null;
+  const folderBox = q<HTMLDivElement>('.folder');
+  const folderName = q<HTMLSpanElement>('.folder-name');
+  /** 読んだフォルダの大きさ（フォルダごとに覚え、そのフォルダに戻ったときにも出す） */
+  const folderSizes = new Map<string, string>();
+  const folderKey = (path: string[]) => path.join('\u0000');
+  const renderFolderName = () => {
+    if (!folderPath) return;
+    const name = folderPath[folderPath.length - 1];
+    const size = folderSizes.get(folderKey(folderPath));
+    folderName.textContent = size ? `${name}（${size}）` : name;
+    folderName.title = folderPath.join(' / ');
+  };
+  /** 読み込んでいるあいだに別のフォルダへ移っていることがあるので、読んだフォルダの並びを受け取る */
+  const showFolderSize = (files: WalkedFile[], path: string[]) => {
+    const bytes = files.reduce((sum, f) => sum + (f.size ?? 0), 0);
+    folderSizes.set(folderKey(path), `${files.length.toLocaleString()}件・${formatBytes(bytes)}`);
+    renderFolderName();
+  };
+  const updateFolder = () => {
+    const path = readCrumbs();
+    const next = path && path.length > 0 ? path : null;
+    if (folderKey(next ?? []) === folderKey(folderPath ?? [])) return;
+    folderPath = next;
+    folderBox.hidden = folderPath === null;
+    renderFolderName();
+  };
+  // パンくずが変わったら（フォルダを開いた・上に戻った）読み直す。ページは細かく書き換わるので、まとめてから読む
+  let folderTimer: ReturnType<typeof setTimeout> | undefined;
+  const folderObserver = new MutationObserver(() => {
+    clearTimeout(folderTimer);
+    folderTimer = setTimeout(updateFolder, 200);
+  });
+  folderObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  updateFolder();
+
+  const folderAll = q<HTMLButtonElement>('[data-act="folder-all"]');
+  const folderPick = q<HTMLButtonElement>('[data-act="folder-pick"]');
+  const prefetchFolder = () => {
+    if (folderPath) void send({ type: 'share.walk', token, path: folderPath });
+  };
+  for (const b of [folderAll, folderPick]) {
+    b.addEventListener('pointerenter', prefetchFolder);
+    b.addEventListener('focus', prefetchFolder);
+  }
+  folderAll.addEventListener('click', () =>
+    busy(folderAll, async () => {
+      const path = folderPath;
+      if (!path) return;
+      closePick();
+      const res = await withLoading(() => send({ type: 'share.walk', token, path }), 'フォルダ');
+      if (!res.ok) throw new Error(res.error);
+      showFolderSize(res.data.files, path);
+      const added = await send({
+        type: 'queue.addFiles',
+        token,
+        shareName: res.data.shareName,
+        files: res.data.files,
+        collapseRoot: res.data.collapseRoot,
+      });
+      if (!added.ok) throw new Error(added.error);
+      await afterAdd(added.data.added, added.data.addedBytes, added.data.alreadyQueued);
+    }),
+  );
+  folderPick.addEventListener('click', () =>
+    busy(folderPick, async () => {
+      if (folderPath) await openPick(folderPath);
+    }),
+  );
+
   return {
+    dispose: () => {
+      folderObserver.disconnect();
+      clearTimeout(folderTimer);
+    },
     setQueue: (all) => {
       queued = new Map(all.filter((i) => i.shareToken === token).map((i) => [i.sourceFileId, i]));
       // 省略した件は、ほかの件と同じ中身だったもの。印の元にはしない
@@ -740,12 +839,34 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
         const counts = `${p.files.toLocaleString()}件・${formatBytes(p.bytes)}（フォルダ ${p.folders}）`;
         setStatus(
           p.waitSec
-            ? `共有の中身を読み込み中… ${counts}。Linkexの回数の上限（1分600回）に合わせて待っています（あと約${p.waitSec}秒）`
-            : `共有の中身を読み込み中… ${counts}`,
+            ? `${loadingWhat}の中身を読み込み中… ${counts}。Linkexの回数の上限（1分600回）に合わせて待っています（あと約${p.waitSec}秒）`
+            : `${loadingWhat}の中身を読み込み中… ${counts}`,
         );
       }
     },
   };
+}
+
+/**
+ * Linkex の共有ページのパンくずを読み、今開いているフォルダの名前の並びを返す。
+ * いちばん上（区切りが無い）・分からないときは null（どちらもフォルダ用のボタンは出さない）。
+ * パンくずは区切りの印（icon-breadcrumb_slash）で並んでいる。見えている分は深いと途中が「…」になるが、
+ * 幅を測るための見えない写しに全段が入っているので、区切りを持つ並びをすべて拾い、crumbPath で選ぶ
+ */
+function readCrumbs(): string[] | null {
+  const parents = new Set<Element>();
+  for (const slash of document.querySelectorAll('.icon-breadcrumb_slash')) {
+    if (slash.parentElement) parents.add(slash.parentElement);
+  }
+  const lists: string[][] = [];
+  for (const parent of parents) {
+    const names = Array.from(parent.children)
+      // 名前の段だけ（区切りの印・省略の印・幅を測るための見えない部品は除く）
+      .filter((el) => !el.classList.contains('icon-breadcrumb_slash') && !el.classList.contains('invisible') && el.childElementCount === 0)
+      .map((el) => el.textContent ?? '');
+    if (names.length > 0) lists.push(names);
+  }
+  return crumbPath(lists);
 }
 
 // 共有ページはページ遷移せずにURLが変わることがあるので、URLの変化を見て付け直す
