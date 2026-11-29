@@ -60,7 +60,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
 
     // 途中経過。Service Worker が少しずつ読みに来て、画面に件数を出す
     const progressStore = ((window as any).__linkexJd2WalkProgress ??= {}) as Record<string, any>;
-    const progress = { files: 0, bytes: 0, folders: 0, requests: 0, done: false };
+    const progress = { files: 0, bytes: 0, folders: 0, requests: 0, waitSec: 0, done: false };
     progressStore[token] = progress;
     // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
     // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
@@ -83,11 +83,42 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
     };
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-    /** 1回の取得。一時的な失敗（速度制限など）は少し待って2回までやり直す */
+    // Linkex は「直近1分に600回」を超えると 429 を返し、しばらく共有ページも開けなくなる（2026-11-29 に実測）。
+    // 送った時刻を覚えておき、直近1分で枠を使い切りそうなら空くまで待つ。
+    // 同じページで並べて読んでいる共有とも、この枠を分け合う（window に置く）
+    const RATE_WINDOW_MS = 60_000;
+    const RATE_BUDGET = 560; // ほかの呼び出しやページ自身の分に少し残す
+    const rate = ((window as any).__linkexJd2Rate ??= { sent: [] as number[], blockedUntil: 0 }) as {
+      sent: number[];
+      blockedUntil: number;
+    };
+    const takeSlot = async () => {
+      for (;;) {
+        if (cancelled()) throw new Error('cancelled');
+        const now = Date.now();
+        while (rate.sent.length && rate.sent[0] <= now - RATE_WINDOW_MS) rate.sent.shift();
+        let until = rate.blockedUntil;
+        if (rate.sent.length >= RATE_BUDGET) until = Math.max(until, rate.sent[rate.sent.length - RATE_BUDGET] + RATE_WINDOW_MS);
+        if (until <= now) {
+          rate.sent.push(now);
+          progress.waitSec = 0;
+          return;
+        }
+        progress.waitSec = Math.ceil((until - now) / 1000);
+        // 止められたときに気づけるよう、1秒ずつ待つ
+        await wait(Math.min(until - now + 20, 1000));
+      }
+    };
+
+    /**
+     * 1回の取得。速度制限（429）は枠が空くまで待ってやり直す（10分続いたらあきらめる）。
+     * ほかの一時的な失敗（サーバー側の失敗・通信の失敗）は少し待って2回までやり直す
+     */
     const get = (path: string, params: unknown) =>
       limit(async () => {
-        for (let attempt = 0; ; attempt++) {
-          if (cancelled()) throw new Error('cancelled');
+        let since429 = 0;
+        for (let attempt = 0; ; ) {
+          await takeSlot();
           try {
             requests++;
             progress.requests = requests;
@@ -98,10 +129,18 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
             return res?.data;
           } catch (e: any) {
             // やり直すのは速度制限・サーバー側の失敗・通信の失敗だけ（「見つからない」などはすぐ返す）
-            const status = Number(e?.code ?? e?.status ?? e?.response?.status) || 0;
-            const temporary = status === 0 || status === 429 || status >= 500;
+            const status = Number(e?.response?.status ?? e?.status ?? e?.code) || 0;
+            if (status === 429) {
+              // ほかのページや画面の分も数えられているので、枠が空くまで（最長1分）まとめて待つ
+              since429 ||= Date.now();
+              if (Date.now() - since429 > 10 * 60_000) throw e;
+              rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + 15_000);
+              continue;
+            }
+            const temporary = status === 0 || status >= 500;
             if (!temporary || attempt >= 2) throw e;
-            await wait(800 * (attempt + 1));
+            attempt++;
+            await wait(800 * attempt);
           }
         }
       });
@@ -109,7 +148,8 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number):
     const info = await get('/api/drive/v1/share/get', { share_token: token });
     const shareName = String(info?.share?.name ?? info?.name ?? info?.title ?? token);
 
-    const PAGE_SIZE = 100;
+    // 1回に500件まで取れる（1000はエラーになる）。回数の枠が限られているので、1回で多く取る
+    const PAGE_SIZE = 500;
     type Job = { id?: string; folders: string[]; depth: number };
     const fetchPage = (job: Job, page: number) =>
       get('/api/drive/v1/share/get/content', {

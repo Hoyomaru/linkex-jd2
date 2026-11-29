@@ -16,5 +16,7 @@ export interface WalkProgress {
   files: number;
   bytes: number;
   folders: number;
+  /** Linkexの速度制限（1分600回）に合わせて待っている残りの秒数。0・省略なら待っていない */
+  waitSec?: number;
   at: number;
 }

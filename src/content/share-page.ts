@@ -736,7 +736,14 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     onWalkProgress: (p) => {
       if (!loading) return;
       if (p?.phase === 'tab') setStatus('Linkexのタブを準備中…');
-      else if (p) setStatus(`共有の中身を読み込み中… ${p.files.toLocaleString()}件・${formatBytes(p.bytes)}（フォルダ ${p.folders}）`);
+      else if (p) {
+        const counts = `${p.files.toLocaleString()}件・${formatBytes(p.bytes)}（フォルダ ${p.folders}）`;
+        setStatus(
+          p.waitSec
+            ? `共有の中身を読み込み中… ${counts}。Linkexの回数の上限（1分600回）に合わせて待っています（あと約${p.waitSec}秒）`
+            : `共有の中身を読み込み中… ${counts}`,
+        );
+      }
     },
   };
 }

@@ -117,7 +117,7 @@ async function handle(body: FrameRequest): Promise<unknown> {
     }
     case 'progress': {
       const p = (window as any).__linkexJd2WalkProgress?.[body.token];
-      return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders } : null;
+      return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
     }
   }
 }

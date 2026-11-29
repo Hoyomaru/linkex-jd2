@@ -206,7 +206,7 @@ interface FrameDiag {
 export async function walkViaFrame(
   token: string,
   concurrency: number,
-  onProgress: (p: { files: number; bytes: number; folders: number }) => void,
+  onProgress: (p: { files: number; bytes: number; folders: number; waitSec?: number }) => void,
 ): Promise<WalkResult | null> {
   if (!(await ensureFrame())) return null;
   let lastAlive = Date.now();
@@ -215,7 +215,7 @@ export async function walkViaFrame(
   try {
     progressTimer = setInterval(async () => {
       try {
-        const p = await send<{ files: number; bytes: number; folders: number } | null>({ kind: 'progress', token }, 3_000);
+        const p = await send<{ files: number; bytes: number; folders: number; waitSec?: number } | null>({ kind: 'progress', token }, 3_000);
         lastAlive = Date.now();
         if (p) onProgress(p);
       } catch {

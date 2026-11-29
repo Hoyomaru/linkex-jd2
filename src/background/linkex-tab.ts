@@ -341,7 +341,7 @@ async function relayProgress(tabId: number, token: string, state: { finished: bo
       world: 'MAIN',
       func: (t: string) => {
         const p = (window as any).__linkexJd2WalkProgress?.[t];
-        return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders } : null;
+        return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
       },
       args: [token],
     });
