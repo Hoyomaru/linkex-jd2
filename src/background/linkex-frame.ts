@@ -22,7 +22,6 @@ const IDLE_CHECK_MS = 60_000;
 /** その確かめの待ち時間の上限 */
 const PING_TIMEOUT_MS = 1_500;
 
-
 class FrameTimeout extends Error {}
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -150,10 +149,16 @@ export async function callViaFrame(req: BridgeRequest, mayResend: boolean): Prom
     try {
       result = await send<BridgeResult | undefined>({ kind: 'call', req }, CALL_TIMEOUT_MS);
     } catch (e) {
-      const why = e instanceof FrameTimeout ? `応答がありません（${req.path}・${await diagnose(since)}）` : String((e as Error)?.message ?? e);
+      const why =
+        e instanceof FrameTimeout
+          ? `応答がありません（${req.path}・${await diagnose(since)}）`
+          : String((e as Error)?.message ?? e);
       markDown(why);
       if (!mayResend) {
-        return { ok: false, error: `timeout: 埋め込みページが応答しなかったため、二重に保存しないよう送り直していません（${req.path}）` };
+        return {
+          ok: false,
+          error: `timeout: 埋め込みページが応答しなかったため、二重に保存しないよう送り直していません（${req.path}）`,
+        };
       }
       return null;
     }
@@ -216,7 +221,10 @@ export async function walkViaFrame(
   try {
     progressTimer = setInterval(async () => {
       try {
-        const p = await send<{ files: number; bytes: number; folders: number; waitSec?: number } | null>({ kind: 'progress', token }, 3_000);
+        const p = await send<{ files: number; bytes: number; folders: number; waitSec?: number } | null>(
+          { kind: 'progress', token },
+          3_000,
+        );
         lastAlive = Date.now();
         if (p) onProgress(p);
       } catch {

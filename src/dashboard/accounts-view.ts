@@ -22,7 +22,8 @@ function trafficText(a: LinkexAccount, rec: AccountRecord | undefined, current: 
   const left = (used: number, total: number) => `残り ${formatBytes(Math.max(0, total - used))} / ${formatBytes(total)}`;
   if (current) return left(current.used, current.total);
   if (rec?.lastTraffic) return `${left(rec.lastTraffic.used, rec.lastTraffic.total)}（${when(rec.lastTraffic.at)} 時点）`;
-  if (a.cachedTraffic && a.cachedTraffic.total > 0) return `${left(a.cachedTraffic.used, a.cachedTraffic.total)}（Linkexが最後に見た値）`;
+  if (a.cachedTraffic && a.cachedTraffic.total > 0)
+    return `${left(a.cachedTraffic.used, a.cachedTraffic.total)}（Linkexが最後に見た値）`;
   return '未確認';
 }
 

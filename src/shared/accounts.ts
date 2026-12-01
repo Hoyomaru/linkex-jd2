@@ -109,9 +109,7 @@ export function nextResume(
   for (const a of s.accounts) {
     if (!isFresh(a, now) || disabled.includes(a.uid)) continue;
     const rec = recs[a.uid];
-    const at = isRested(rec, now)
-      ? now
-      : Math.max((rec?.exhaustedAt ?? 0) + TRAFFIC_WINDOW_MS, rec?.checkAgainAt ?? 0);
+    const at = isRested(rec, now) ? now : Math.max((rec?.exhaustedAt ?? 0) + TRAFFIC_WINDOW_MS, rec?.checkAgainAt ?? 0);
     if (!best || at < best.at) best = { uid: a.uid, at };
   }
   return best;

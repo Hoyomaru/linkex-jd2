@@ -40,7 +40,6 @@ async function jdWith<T>(options: RequestOptions, path: string, ...params: unkno
   return json.data as T;
 }
 
-
 export async function getVersion(): Promise<number> {
   return jd<number>('jd/version');
 }
@@ -62,7 +61,6 @@ async function defaultFolder(): Promise<string> {
   folderCache = { jdUrl, folder, at: Date.now() };
   return folder;
 }
-
 
 export async function getInfo(): Promise<JdInfo> {
   const version = await getVersion();
@@ -113,12 +111,15 @@ export async function addDownload(url: string, opts: { dir?: string; out?: strin
     // 途中で失敗したら、リンクグラバーに残った分を片付ける。
     // 追加の返事を受け取れなかった場合も、JD2 は追加していることが多い。読み取りが終わって出てくるのを少し待ってから URL で探す
     if (!job) await sleep(2_000);
-    const byJob = job
-      ? await jd<{ uuid: number }[]>('linkgrabberv2/queryLinks', { jobUUIDs: [job.id] }).catch(() => [])
-      : [];
+    const byJob = job ? await jd<{ uuid: number }[]>('linkgrabberv2/queryLinks', { jobUUIDs: [job.id] }).catch(() => []) : [];
     const byUrl = await grabbedByUrl(url).catch(() => []);
     const left = [...new Map([...byJob, ...byUrl].map((l) => [l.uuid, l])).values()];
-    if (left.length) await jd('linkgrabberv2/removeLinks', left.map((l) => l.uuid), []).catch(() => undefined);
+    if (left.length)
+      await jd(
+        'linkgrabberv2/removeLinks',
+        left.map((l) => l.uuid),
+        [],
+      ).catch(() => undefined);
     throw e;
   }
 }
@@ -132,7 +133,12 @@ export async function findHanded(url: string): Promise<string | null> {
   const id = findHandedLink(links, url);
   if (id === null) {
     const left = await grabbedByUrl(url);
-    if (left.length) await jd('linkgrabberv2/removeLinks', left.map((l) => l.uuid), []);
+    if (left.length)
+      await jd(
+        'linkgrabberv2/removeLinks',
+        left.map((l) => l.uuid),
+        [],
+      );
     return null;
   }
   // 一覧へ移した直後に止まった場合は、まだ始まっていないことがある

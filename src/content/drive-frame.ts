@@ -62,7 +62,9 @@ async function handle(body: FrameRequest): Promise<unknown> {
       const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
       const ready =
         document.readyState !== 'loading' &&
-        (Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).some((s) => pattern.test(s.src)) ||
+        (Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).some((s) =>
+          pattern.test(s.src),
+        ) ||
           performance.getEntriesByType('resource').some((e) => pattern.test(e.name)));
       return { ok: true, ready, path: location.pathname };
     }

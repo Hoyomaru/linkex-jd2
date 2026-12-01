@@ -65,11 +65,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
    * ボタンを押している間は無効にして、例外は画面とログに出す。
    * confirm を渡すと2回押して確定にする（取り消せない操作・まとめて消す操作）
    */
-  const run = (
-    button: HTMLButtonElement,
-    fn: () => Promise<void>,
-    opts: { inSummary?: boolean; confirm?: string } = {},
-  ) =>
+  const run = (button: HTMLButtonElement, fn: () => Promise<void>, opts: { inSummary?: boolean; confirm?: string } = {}) =>
     button.addEventListener('click', async (ev) => {
       if (opts.inSummary) {
         // 見出しの中のボタンで開閉しないようにする
@@ -274,10 +270,9 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       $('ov-bytes').textContent = '';
       $('ov-bar').style.width = '0';
     } else {
-      const extra = [
-        s.counts.skipped ? `省略 ${s.counts.skipped}` : '',
-        s.counts.error ? `失敗 ${s.counts.error}` : '',
-      ].filter(Boolean);
+      const extra = [s.counts.skipped ? `省略 ${s.counts.skipped}` : '', s.counts.error ? `失敗 ${s.counts.error}` : ''].filter(
+        Boolean,
+      );
       $('ov-percent').innerHTML = percentHtml(s);
       $('ov-count').textContent = `${countText(s)}${extra.length ? `（${extra.join('・')}）` : ''}`;
       $('ov-bytes').textContent = bytesText(s);
@@ -353,9 +348,10 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
 
     const empty = $('queue-empty');
     empty.hidden = fragments.length > 0;
-    empty.textContent = items.length === 0
-      ? 'キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。'
-      : '条件に合うファイルはありません。';
+    empty.textContent =
+      items.length === 0
+        ? 'キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。'
+        : '条件に合うファイルはありません。';
     updateLive();
   }
 

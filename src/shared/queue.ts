@@ -7,16 +7,7 @@
  * 同じ中身をダウンロード済みなら skipped。
  * 途中で失敗したら retry（次に割り当てられたとき、その時点の設定に従って取り直す）、何度も失敗したら error。
  */
-export type ItemState =
-  | 'pending'
-  | 'copying'
-  | 'copied'
-  | 'deleting'
-  | 'downloading'
-  | 'done'
-  | 'skipped'
-  | 'retry'
-  | 'error';
+export type ItemState = 'pending' | 'copying' | 'copied' | 'deleting' | 'downloading' | 'done' | 'skipped' | 'retry' | 'error';
 
 export const STATE_LABELS: Record<ItemState, string> = {
   pending: '待機中',

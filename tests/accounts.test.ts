@@ -93,14 +93,25 @@ test('nextResume: 使えるアカウントが無ければ null', () => {
 });
 
 test('needsRefresh: 今使っていないアカウントで、期限まで10日を切ったら更新する', () => {
-  const s = snap('A', acc('A', { stampAt: now - 15 * D }), acc('B', { stampAt: now - 11 * D }), acc('C', { stampAt: now - 9 * D }));
+  const s = snap(
+    'A',
+    acc('A', { stampAt: now - 15 * D }),
+    acc('B', { stampAt: now - 11 * D }),
+    acc('C', { stampAt: now - 9 * D }),
+  );
   assert.equal(needsRefresh(s, s.accounts[1], now), true); // 残り9日
   assert.equal(needsRefresh(s, s.accounts[2], now), false); // 残り11日
   assert.equal(needsRefresh(s, s.accounts[0], now), false); // 今のアカウントは Web版が自分で更新する
 });
 
 test('needsRefresh: 時刻が無い・読めない・ログイン情報が無いものは更新しない', () => {
-  const s = snap('A', acc('A'), acc('B', { stampAt: 0 }), acc('C', { stampAt: -1 }), acc('D', { stampAt: now - 15 * D, hasSecret: false }));
+  const s = snap(
+    'A',
+    acc('A'),
+    acc('B', { stampAt: 0 }),
+    acc('C', { stampAt: -1 }),
+    acc('D', { stampAt: now - 15 * D, hasSecret: false }),
+  );
   for (const a of s.accounts.slice(1)) assert.equal(needsRefresh(s, a, now), false);
 });
 

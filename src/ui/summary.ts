@@ -39,8 +39,7 @@ export const countText = (o: Overview) => `${o.counts.done} / ${o.target}件 完
 export const bytesText = (o: Overview) => `${formatBytes(o.bytesDone)} / ${formatBytes(o.bytesTotal)}`;
 export const speedText = (o: Overview) => (o.speed > 0 ? formatSpeed(o.speed) : '-');
 export const leftText = (o: Overview) => (o.bytesRemaining > 0 ? formatBytes(o.bytesRemaining) : '-');
-export const etaText = (o: Overview) =>
-  o.bytesRemaining > 0 && o.speed > 0 ? formatEta(o.bytesRemaining, o.speed) : '-';
+export const etaText = (o: Overview) => (o.bytesRemaining > 0 && o.speed > 0 ? formatEta(o.bytesRemaining, o.speed) : '-');
 
 /**
  * 状態ごとの件数の札（処理中・待ち・完了・省略・失敗）。0件のものは完了以外出さない。

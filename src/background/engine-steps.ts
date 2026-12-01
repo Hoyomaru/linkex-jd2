@@ -134,7 +134,15 @@ async function sendDirect(item: QueueItem): Promise<boolean> {
   // URLを発行しているあいだにキューから外された件は、JD2に渡さない（渡すと見届けない件になる）
   if (!(await stillQueued(item.id))) return true;
   const jdId = await handToJd(item, { url, hash, fileSize }, t);
-  await updateItem(item.id, { state: 'downloading', hash, jdId, fileSize, handing: undefined, note: undefined, error: undefined });
+  await updateItem(item.id, {
+    state: 'downloading',
+    hash,
+    jdId,
+    fileSize,
+    handing: undefined,
+    note: undefined,
+    error: undefined,
+  });
   await logEvent('info', `JD2へ渡しました（保存なし）: ${item.relDir}\\${item.outName}`);
   await logLaps(item);
   return true;
@@ -151,7 +159,6 @@ async function trafficUsedUp(): Promise<boolean> {
 }
 
 // ---------- 直接と保存経由で共通の部品 ----------
-
 
 /** 同じ中身をダウンロード済みか（「もう一度ダウンロード」で強制した件は除く） */
 async function isDuplicate(item: QueueItem, hash: string | null): Promise<boolean> {
@@ -382,10 +389,11 @@ export async function stepFindCopy(item: QueueItem): Promise<void> {
       await sleep(2_000);
       return; // 次の周回でもう一度探す
     }
-    const seen = fresh.slice(0, 5).map((f) => `${f.name}（${formatBytes(sizeOf(f))}）`).join('、');
-    throw new Error(
-      `保存したはずのファイルが見つかりません（新しく増えたファイル ${fresh.length}件${seen ? `: ${seen}` : ''}）`,
-    );
+    const seen = fresh
+      .slice(0, 5)
+      .map((f) => `${f.name}（${formatBytes(sizeOf(f))}）`)
+      .join('、');
+    throw new Error(`保存したはずのファイルが見つかりません（新しく増えたファイル ${fresh.length}件${seen ? `: ${seen}` : ''}）`);
   }
   findListedAt.delete(item.id);
   await updateItem(item.id, { state: 'copied', destFileId: String(found.id) });

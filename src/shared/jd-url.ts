@@ -19,7 +19,10 @@ export function checkJdUrl(input: string): JdUrlCheck {
     return { ok: false, error: `JD2の接続先をURLとして読めません: ${input.trim()}（例: http://127.0.0.1:3128）` };
   }
   if (url.protocol !== 'http:') {
-    return { ok: false, error: `JD2のローカルAPIは http で呼びます（${url.protocol.replace(':', '')} は使えません。例: http://127.0.0.1:3128）` };
+    return {
+      ok: false,
+      error: `JD2のローカルAPIは http で呼びます（${url.protocol.replace(':', '')} は使えません。例: http://127.0.0.1:3128）`,
+    };
   }
   if (!LOCAL_HOSTS.includes(url.hostname)) {
     return {

@@ -78,7 +78,12 @@ export const SETTINGS_KEY = 'settings';
 /** 保存されている設定に初期値を補い、使わなくなった設定を落とす */
 export function normalizeSettings(stored: unknown): Settings {
   // 使わなくなった設定は落とす（Motrix版の rpcUrl・rpcSecret、いつも確かめるようにした pauseOnTrafficLimit）
-  const { rpcUrl: _url, rpcSecret: _secret, pauseOnTrafficLimit: _pause, ...rest } = (stored ?? {}) as Partial<Settings> & {
+  const {
+    rpcUrl: _url,
+    rpcSecret: _secret,
+    pauseOnTrafficLimit: _pause,
+    ...rest
+  } = (stored ?? {}) as Partial<Settings> & {
     rpcUrl?: string;
     rpcSecret?: string;
     pauseOnTrafficLimit?: boolean;

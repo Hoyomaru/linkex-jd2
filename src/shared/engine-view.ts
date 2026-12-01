@@ -40,7 +40,13 @@ export function engineView(
     }
     const unfinished = items.some((i) => !['done', 'skipped', 'error'].includes(i.state));
     // 「すべて終わりました」などの結果はそのまま見せる
-    return { paused, pill: unfinished ? '一時停止中' : '停止中', tone: '', message: message === '一時停止中' ? '' : message, wrap: false };
+    return {
+      paused,
+      pill: unfinished ? '一時停止中' : '停止中',
+      tone: '',
+      message: message === '一時停止中' ? '' : message,
+      wrap: false,
+    };
   }
   const waiting = status === 'waiting';
   return { paused, pill: waiting ? '待機中' : '実行中', tone: waiting ? 'waiting' : 'running', message, wrap: false };

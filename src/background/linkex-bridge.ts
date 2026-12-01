@@ -22,7 +22,6 @@ export type BridgeResult =
   | { ok: true; data: unknown }
   | { ok: false; error: string; detail?: unknown; status?: number | null; authEntries?: [string, string][] };
 
-
 export type WalkResult =
   | {
       ok: true;
@@ -58,9 +57,14 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         sources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
       if (!src) return { ok: false, error: 'index_not_found' };
       const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
-      const client = Object.values(mod).find((v: any) =>
-        v && typeof v === 'object' && typeof v.get === 'function' && typeof v.post === 'function' &&
-        v.instance && typeof v.instance.request === 'function',
+      const client = Object.values(mod).find(
+        (v: any) =>
+          v &&
+          typeof v === 'object' &&
+          typeof v.get === 'function' &&
+          typeof v.post === 'function' &&
+          v.instance &&
+          typeof v.instance.request === 'function',
       );
       if (!client) return { ok: false, error: 'client_not_found' };
       w.__linkexJd2WalkClient = client;
@@ -186,7 +190,8 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         const t = String(f.type ?? f.fileType ?? '').toLowerCase();
         const folder = t === 'folder' || t === 'dir' || f.isDir === true || f.isFolder === true;
         if (folder) {
-          if (job.depth < 30) subs.push({ id: String(f.id), folders: [...job.folders, String(f.name ?? '')], depth: job.depth + 1 });
+          if (job.depth < 30)
+            subs.push({ id: String(f.id), folders: [...job.folders, String(f.name ?? '')], depth: job.depth + 1 });
         } else {
           // 一覧の size は実際の中身とずれていることがある。サムネイルのURL（…/<md5>/<実サイズ>）に
           // 本当のサイズと中身のハッシュが入っているので、取れればそちらを使う
@@ -217,15 +222,10 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       const pages = [split(job, first)];
       const pg = first?.pagination;
       // 総ページ数の見込み。分かれば2ページ目以降をまとめて並行に読む
-      const guess = Math.min(
-        500,
-        Number(pg?.totalPages) || (Number(pg?.total) ? Math.ceil(Number(pg.total) / PAGE_SIZE) : 1),
-      );
+      const guess = Math.min(500, Number(pg?.totalPages) || (Number(pg?.total) ? Math.ceil(Number(pg.total) / PAGE_SIZE) : 1));
       let lastData = first;
       if (guess > 1) {
-        const rest = await Promise.all(
-          Array.from({ length: guess - 1 }, (_, i) => fetchPage(job, i + 2)),
-        );
+        const rest = await Promise.all(Array.from({ length: guess - 1 }, (_, i) => fetchPage(job, i + 2)));
         for (const data of rest) pages.push(split(job, data));
         lastData = rest[rest.length - 1];
       }
@@ -248,7 +248,11 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       for (let page = 1; page <= 500; page++) {
         const data = await fetchPage({ id, folders: [], depth: 0 }, page);
         const list: any[] = Array.isArray(data?.list) ? data.list : [];
-        items.push(...list.map((item) => (item && typeof item === 'object' && item.file && typeof item.file === 'object' ? item.file : item)));
+        items.push(
+          ...list.map((item) =>
+            item && typeof item === 'object' && item.file && typeof item.file === 'object' ? item.file : item,
+          ),
+        );
         const hasNext = data?.pagination?.hasNext ?? list.length >= PAGE_SIZE;
         if (!hasNext || list.length === 0) break;
       }
@@ -280,7 +284,8 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     try {
       // 読んでいるあいだは Web Lock を持ち、裏に回っても Edge に凍結されないようにする（読み終えたら返す）
       const run = walk(start);
-      if (navigator.locks) void navigator.locks.request(`linkex-jd2-walk-${token}-${startedAt}`, () => run.catch(() => undefined));
+      if (navigator.locks)
+        void navigator.locks.request(`linkex-jd2-walk-${token}-${startedAt}`, () => run.catch(() => undefined));
       files = await run;
     } finally {
       progress.done = true;
@@ -335,11 +340,14 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       if (!src) return { ok: false, error: 'index_not_found' };
 
       const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
-      const client = Object.values(mod).find((v: any) =>
-        v && typeof v === 'object' &&
-        typeof v.get === 'function' &&
-        typeof v.post === 'function' &&
-        v.instance && typeof v.instance.request === 'function',
+      const client = Object.values(mod).find(
+        (v: any) =>
+          v &&
+          typeof v === 'object' &&
+          typeof v.get === 'function' &&
+          typeof v.post === 'function' &&
+          v.instance &&
+          typeof v.instance.request === 'function',
       );
       if (!client) return { ok: false, error: 'client_not_found' };
       w.__linkexJd2Client = client;
@@ -350,9 +358,8 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
     const client = w.__linkexJd2Client;
     // 画面にエラー表示を出さないよう skipGlobalMessage を付ける
     const config = { skipGlobalMessage: true };
-    const res = req.method === 'get'
-      ? await client.get(req.path, req.params, config)
-      : await client.post(req.path, req.data, config);
+    const res =
+      req.method === 'get' ? await client.get(req.path, req.params, config) : await client.post(req.path, req.data, config);
     return { ok: true, data: toPlain(res) };
   } catch (e: any) {
     // 失敗の理由がログイン切れかを見分けるため、ログイン情報の入れ物を拾う（判定は Service Worker 側）。
@@ -416,7 +423,9 @@ export function linkexReadAccounts(now: number = Date.now()): AccountsSnapshot |
       email,
       status: u.sessionStatus === 'online' || u.sessionStatus === 'logged_out' ? u.sessionStatus : null,
       stampAt: typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : -1,
-      hasSecret: (typeof cred.token === 'string' && cred.token !== '') || (typeof cred.refreshToken === 'string' && cred.refreshToken !== ''),
+      hasSecret:
+        (typeof cred.token === 'string' && cred.token !== '') ||
+        (typeof cred.refreshToken === 'string' && cred.refreshToken !== ''),
       cachedTraffic:
         space && typeof space === 'object' && space.totalTraffic != null
           ? { used: num(space.usedTraffic), total: num(space.totalTraffic) }

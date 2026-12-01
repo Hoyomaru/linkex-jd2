@@ -17,7 +17,6 @@ const DRIVE_URL = 'https://www.linkex.io/drive/all';
 const DRIVE_PATTERN = 'https://www.linkex.io/drive/*';
 const TAB_KEY = 'linkexTabId';
 
-
 const isDrive = (url: string | undefined) => !!url?.startsWith('https://www.linkex.io/drive/');
 /** 記録に残すページの場所（クエリなどは付けない） */
 const pagePath = (url: string | undefined) => {
@@ -66,7 +65,10 @@ async function pageReady(tabId: number): Promise<boolean> {
           document.readyState !== 'loading' &&
           performance
             .getEntriesByType('resource')
-            .some((e) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(e.name) && (e as PerformanceResourceTiming).responseEnd > 0),
+            .some(
+              (e) =>
+                /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(e.name) && (e as PerformanceResourceTiming).responseEnd > 0,
+            ),
       }),
       2_000,
     );
@@ -175,7 +177,13 @@ export async function ensureLinkexTab(): Promise<number> {
 async function existingLinkexTab(): Promise<number | null> {
   if (cachedTabId !== null) {
     const tab = await chrome.tabs.get(cachedTabId).catch(() => undefined);
-    if (tab?.id !== undefined && isDrive(tab.url) && !tab.frozen && !tab.discarded && (tab.status === 'complete' || (await readyOnce(tab)))) {
+    if (
+      tab?.id !== undefined &&
+      isDrive(tab.url) &&
+      !tab.frozen &&
+      !tab.discarded &&
+      (tab.status === 'complete' || (await readyOnce(tab)))
+    ) {
       return tab.id;
     }
   }
@@ -222,7 +230,6 @@ async function findOrOpenTab(): Promise<number> {
   return tab.id;
 }
 
-
 /** 読み終えた共有はしばらく覚えておき、「選んで追加」→「追加」などで読み直さない */
 const WALK_CACHE_MS = 10 * 60_000;
 const walkCache = new Map<string, { at: number; promise: Promise<WalkResult> }>();
@@ -254,8 +261,7 @@ export function walkShareInTab(
 /** フォルダから読むときの失敗で、ほかの場所で読み直しても変わらないもの */
 const FOLDER_ERRORS = new Set(['folder_not_found', 'folder_ambiguous']);
 
-const isSharePage = (url: string | undefined) =>
-  !!url && /^https:\/\/(www\.)?(linkex\.io\/f|l2e\.click\/d)\//.test(url);
+const isSharePage = (url: string | undefined) => !!url && /^https:\/\/(www\.)?(linkex\.io\/f|l2e\.click\/d)\//.test(url);
 
 /**
  * 共有の中身を読む。まず裏の埋め込みページで読む（拡張機能のページは凍結されず、見ているページも重くならない）。
@@ -427,14 +433,18 @@ export function callLinkex(req: BridgeRequest, opts: { noNewTab?: boolean } = {}
     // 遅い呼び出しは、どこで時間がかかっているかを後から調べられるよう記録する
     const elapsed = Date.now() - startedAt;
     if (elapsed >= SLOW_CALL_MS) {
-      void logEvent('warn', `Linkexの応答が遅い: ${req.path}・${(elapsed / 1000).toFixed(1)}秒${result.ok ? '' : `（${result.error}）`}`);
+      void logEvent(
+        'warn',
+        `Linkexの応答が遅い: ${req.path}・${(elapsed / 1000).toFixed(1)}秒${result.ok ? '' : `（${result.error}）`}`,
+      );
     }
     return result;
   }
 }
 
 /** 固定タブを開かない呼び出しで、埋め込みもタブも使えなかったときのエラー */
-export const FRAME_UNAVAILABLE = '裏の埋め込みページが今は使えず、開いているLinkexのタブもありません（処理を始めれば固定タブで続けます）';
+export const FRAME_UNAVAILABLE =
+  '裏の埋め込みページが今は使えず、開いているLinkexのタブもありません（処理を始めれば固定タブで続けます）';
 
 /** API呼び出し1回の待ち時間の上限 */
 const CALL_TIMEOUT_MS = 20_000;
@@ -452,7 +462,9 @@ async function diagnoseStall(tabId: number, req: BridgeRequest, since: number): 
     tab?.discarded ? '破棄' : '',
     tab?.status !== 'complete' ? `読み込み中(${tab?.status})` : '',
     tab?.active ? '表示中' : '裏',
-  ].filter(Boolean).join('・');
+  ]
+    .filter(Boolean)
+    .join('・');
   try {
     const [injection] = await withTimeout(
       chrome.scripting.executeScript({
@@ -529,13 +541,18 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
       // Edgeは裏のタブを数秒で凍結することがあり、よく起きるので1回ずつは書かず、回数だけ数える
       if (e instanceof TabFrozenError && !reloading.has(tabId)) frozenReloads++;
       if (attempt >= MAX_FROZEN_RELOADS) {
-        throw new Error('Linkexのタブがすぐに凍結されてしまいます。Linkexのタブを一度表示してから、もう一度「開始」を押してください');
+        throw new Error(
+          'Linkexのタブがすぐに凍結されてしまいます。Linkexのタブを一度表示してから、もう一度「開始」を押してください',
+        );
       }
       await reloadAndWait(tabId);
       // 保存は、頼みがもう届いていると送り直したぶん二重に保存してしまう。送り直さずに一時的な失敗として返し、
       // できたコピーは次の周回のコピー探しで拾う（できていなければ、時間切れの後に保存し直す）
       if (!mayResend(req)) {
-        return { ok: false, error: `timeout: Linkexのタブが応答しなかったため、二重に保存しないよう送り直していません（${req.path}）` };
+        return {
+          ok: false,
+          error: `timeout: Linkexのタブが応答しなかったため、二重に保存しないよう送り直していません（${req.path}）`,
+        };
       }
     }
   }

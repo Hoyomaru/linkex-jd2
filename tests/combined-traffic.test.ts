@@ -34,8 +34,18 @@ test('combinedTraffic: 切り替えに使うアカウントの残りと上限を
 });
 
 test('combinedTraffic: 切り替えがオフ・一覧が読めないなら今のアカウントだけ', () => {
-  const view = { snapshot: { currentUid: 'A', accounts: [acc('A'), acc('B', { cachedTraffic: { used: 0, total: 10 * GB } })] }, records: {}, disabled: [], switchAccounts: false };
-  assert.deepEqual(combinedTraffic(view, { used: 1, total: 10 }, now), { usedTraffic: 1, totalTraffic: 10, resetTime: 0, accounts: 1 });
+  const view = {
+    snapshot: { currentUid: 'A', accounts: [acc('A'), acc('B', { cachedTraffic: { used: 0, total: 10 * GB } })] },
+    records: {},
+    disabled: [],
+    switchAccounts: false,
+  };
+  assert.deepEqual(combinedTraffic(view, { used: 1, total: 10 }, now), {
+    usedTraffic: 1,
+    totalTraffic: 10,
+    resetTime: 0,
+    accounts: 1,
+  });
   assert.deepEqual(combinedTraffic({ ...view, snapshot: null, switchAccounts: true }, { used: 1, total: 10 }, now), {
     usedTraffic: 1,
     totalTraffic: 10,
@@ -46,10 +56,14 @@ test('combinedTraffic: 切り替えがオフ・一覧が読めないなら今の
 });
 
 test('combinedTraffic: 上限なしのアカウントがあれば、上限は分からない扱い', () => {
-  const view = { snapshot: { currentUid: 'A', accounts: [acc('A'), acc('B', { cachedTraffic: { used: 0, total: 10 * GB } })] }, records: {}, disabled: [], switchAccounts: true };
+  const view = {
+    snapshot: { currentUid: 'A', accounts: [acc('A'), acc('B', { cachedTraffic: { used: 0, total: 10 * GB } })] },
+    records: {},
+    disabled: [],
+    switchAccounts: true,
+  };
   assert.equal(combinedTraffic(view, { used: -1, total: 0 }, now), null);
 });
-
 
 test('currentAccountName: アカウントが2つ以上のときだけ、今のアカウント名を返す', () => {
   assert.equal(currentAccountName({ currentUid: 'A', accounts: [acc('A', { name: 'あ' }), acc('B')] }), 'あ');

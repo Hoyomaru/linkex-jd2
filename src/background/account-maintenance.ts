@@ -9,7 +9,14 @@ import { formatBytes } from '../shared/files';
 import { accountsToCheck, needsRefresh, TRAFFIC_CHECK_MS, type AccountsSnapshot } from '../shared/accounts';
 import type { TrafficResult } from '../content/account-ops';
 import { loadSettings } from './settings-store';
-import { accountName, checkAccountTraffic, loadRecords, readAccounts, refreshAccountTokens, updateRecord } from './linkex-accounts';
+import {
+  accountName,
+  checkAccountTraffic,
+  loadRecords,
+  readAccounts,
+  refreshAccountTokens,
+  updateRecord,
+} from './linkex-accounts';
 import { logEvent } from './store';
 
 const LAST_RUN_KEY = 'accountMaintenanceAt';
@@ -86,9 +93,16 @@ async function checkTrafficOf(s: AccountsSnapshot, uid: string): Promise<Traffic
   const rec = (await loadRecords())[uid];
   const left = res.total > 0 ? res.total - res.used : Infinity;
   if (left > 0) {
-    await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now }, exhaustedAt: undefined, checkAgainAt: undefined });
+    await updateRecord(uid, {
+      lastTraffic: { used: res.used, total: res.total, at: now },
+      exhaustedAt: undefined,
+      checkAgainAt: undefined,
+    });
     if (rec?.exhaustedAt !== undefined) {
-      await logEvent('info', `${accountName(s, uid)} の転送量が戻りました（残り ${Number.isFinite(left) ? formatBytes(left) : '上限なし'}）`);
+      await logEvent(
+        'info',
+        `${accountName(s, uid)} の転送量が戻りました（残り ${Number.isFinite(left) ? formatBytes(left) : '上限なし'}）`,
+      );
     }
   } else {
     await updateRecord(uid, { lastTraffic: { used: res.used, total: res.total, at: now } });
@@ -101,7 +115,9 @@ async function checkTrafficOf(s: AccountsSnapshot, uid: string): Promise<Traffic
  * 今使っているアカウントは、専用ページが自分で /traffic を聞いているので含めない。
  * 確かめられなかったものは、アカウントごとの理由を返す
  */
-export async function checkTrafficNow(uid?: string): Promise<{ checked: number; failed: { uid: string; name: string; reason: string }[] }> {
+export async function checkTrafficNow(
+  uid?: string,
+): Promise<{ checked: number; failed: { uid: string; name: string; reason: string }[] }> {
   const s = await readAccounts({ fresh: true });
   if (!s) throw new Error('Linkexのアカウントを読めませんでした（Linkexにログインしているか確かめてください）');
   const targets = s.accounts.filter((a) => a.uid !== s.currentUid && (uid === undefined || a.uid === uid));
@@ -124,6 +140,8 @@ function trafficError(res: Extract<TrafficResult, { ok: false }>): string {
     case 'unreadable':
       return 'Linkexの保存場所が読めません';
     case 'request_failed':
-      return res.status === 401 ? 'ログインが切れています（ログインし直してください）' : `問い合わせに失敗しました${res.status ? `（HTTP ${res.status}）` : ''}`;
+      return res.status === 401
+        ? 'ログインが切れています（ログインし直してください）'
+        : `問い合わせに失敗しました${res.status ? `（HTTP ${res.status}）` : ''}`;
   }
 }

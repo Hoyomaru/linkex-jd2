@@ -58,7 +58,12 @@ function jwtClaims(token: string): { iat?: number; exp?: number; sub?: string } 
   const part = token.split('.')[1];
   if (!part) return null;
   try {
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '='));
+    const json = atob(
+      part
+        .replace(/-/g, '+')
+        .replace(/_/g, '/')
+        .padEnd(Math.ceil(part.length / 4) * 4, '='),
+    );
     const v = JSON.parse(json);
     return v && typeof v === 'object' ? v : null;
   } catch {
@@ -81,7 +86,14 @@ export function parseAccountCsv(text: string, now: number = Date.now()): ParsedA
   if (rows.length === 0) return result;
   const head = rows[0].map((h) => h.trim().toLowerCase());
   const col = (key: keyof typeof COLUMN_NAMES) => head.findIndex((h) => COLUMN_NAMES[key].includes(h));
-  const idx = { uid: col('uid'), email: col('email'), token: col('token'), refreshToken: col('refreshToken'), status: col('status'), created: col('created') };
+  const idx = {
+    uid: col('uid'),
+    email: col('email'),
+    token: col('token'),
+    refreshToken: col('refreshToken'),
+    status: col('status'),
+    created: col('created'),
+  };
   if (idx.uid < 0 || idx.refreshToken < 0) {
     result.skipped.push({ line: 1, reason: '見出しに uid と refresh_token の列がありません' });
     return result;

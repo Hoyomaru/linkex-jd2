@@ -83,7 +83,13 @@ export async function refreshAccount(uid: string, now: number, client: DriveClie
   // 通信のあいだに Web版が一覧を書き換えていることがあるので、読み直してから書く
   const latest = readRoot();
   if (!latest?.users?.[uid]) return { ok: false, error: 'not_found' };
-  const next = applyRefreshedTokens(latest, uid, data.accessToken, typeof data.refreshToken === 'string' ? data.refreshToken : undefined, now);
+  const next = applyRefreshedTokens(
+    latest,
+    uid,
+    data.accessToken,
+    typeof data.refreshToken === 'string' ? data.refreshToken : undefined,
+    now,
+  );
   localStorage.setItem(KEY, JSON.stringify(next));
   return { ok: true, stampAt: next.users[uid].credentials.refreshTokenUpdatedAt };
 }

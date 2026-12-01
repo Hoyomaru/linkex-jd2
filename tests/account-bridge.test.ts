@@ -86,7 +86,9 @@ test('parse: 形の崩れた値', () => {
   fakePage(JSON.stringify({ currentUid: 5 }));
   assert.deepEqual(linkexReadAccounts(), { currentUid: null, accounts: [], removed: [] });
 
-  fakePage(JSON.stringify({ currentUid: '1', users: { '1': { profile: 'x', credentials: { token: 't' }, _meta: { updatedAt: 'x' } } } }));
+  fakePage(
+    JSON.stringify({ currentUid: '1', users: { '1': { profile: 'x', credentials: { token: 't' }, _meta: { updatedAt: 'x' } } } }),
+  );
   assert.deepEqual(linkexReadAccounts(), { currentUid: '1', accounts: [], removed: [] });
 
   fakePage('{not json');
@@ -157,7 +159,10 @@ test('parse: Web版で外した（ログイン情報の無い）アカウント�
   delete (c.users['1'] as any).credentials; // Web版の「編集 → ⊖」（removeCachedAccountRecord）はログイン情報だけを消す
   fakePage(JSON.stringify(c));
   const s = linkexReadAccounts()!;
-  assert.deepEqual(s.accounts.map((a) => a.uid), ['2']);
+  assert.deepEqual(
+    s.accounts.map((a) => a.uid),
+    ['2'],
+  );
   assert.deepEqual(s.removed, ['1']);
 });
 
@@ -166,6 +171,9 @@ test('parse: 期限切れのアカウントは一覧に出さない（Web版の�
   (c.users['1'].credentials as any).refreshTokenUpdatedAt = Date.now() - 481 * H;
   fakePage(JSON.stringify(c));
   const s = linkexReadAccounts()!;
-  assert.deepEqual(s.accounts.map((a) => a.uid), ['2']);
+  assert.deepEqual(
+    s.accounts.map((a) => a.uid),
+    ['2'],
+  );
   assert.deepEqual(s.removed, []);
 });

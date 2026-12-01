@@ -28,7 +28,9 @@ test('parseAccountCsv: 列を見出しで探し、期限の起点は refresh_tok
   const csv = `${HEAD}\nx@example.com,"p,w""d",111,TOKEN,${refresh('111')},success,2026-11-29T10:58:22\n`;
   const r = parseAccountCsv(csv, now);
   assert.deepEqual(r.skipped, []);
-  assert.deepEqual(r.accounts, [{ uid: '111', email: 'x@example.com', token: 'TOKEN', refreshToken: refresh('111'), stampAt: now - DAY }]);
+  assert.deepEqual(r.accounts, [
+    { uid: '111', email: 'x@example.com', token: 'TOKEN', refreshToken: refresh('111'), stampAt: now - DAY },
+  ]);
 });
 
 test('parseAccountCsv: 失敗した行・持ち主違い・期限切れ・重複・空は足さない', () => {
@@ -42,8 +44,14 @@ test('parseAccountCsv: 失敗した行・持ち主違い・期限切れ・重複
     `f@x,p,,,,success,`,
   ].join('\n');
   const r = parseAccountCsv(csv, now);
-  assert.deepEqual(r.accounts.map((a) => a.uid), ['4']);
-  assert.deepEqual(r.skipped.map((s) => s.line), [2, 3, 4, 6, 7]);
+  assert.deepEqual(
+    r.accounts.map((a) => a.uid),
+    ['4'],
+  );
+  assert.deepEqual(
+    r.skipped.map((s) => s.line),
+    [2, 3, 4, 6, 7],
+  );
 });
 
 test('parseAccountCsv: 必須の列が無ければ何も足さない', () => {
@@ -82,7 +90,10 @@ test('linkexImportAccounts: 新しいアカウントを足し、今のものと�
   const r = linkexImportAccounts([entry('cur'), entry('fresh'), entry('new')], now);
   assert.equal(r.added, 1);
   assert.equal(r.renewed, 0);
-  assert.deepEqual(r.skipped.map((s) => s.uid), ['cur', 'fresh']);
+  assert.deepEqual(
+    r.skipped.map((s) => s.uid),
+    ['cur', 'fresh'],
+  );
   const after = read();
   assert.equal(after.other, 'keep');
   assert.equal(after.currentUid, 'cur');
