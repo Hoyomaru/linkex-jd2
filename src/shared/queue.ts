@@ -114,7 +114,7 @@ export interface EventEntry {
 }
 
 export const EVENTS_KEY = 'events';
-export const MAX_EVENTS = 300;
+export const MAX_EVENTS = 1000;
 
 export const QUEUE_KEY = 'queue';
 export const ENGINE_KEY = 'engine';

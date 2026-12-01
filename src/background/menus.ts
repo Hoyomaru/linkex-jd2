@@ -1,5 +1,5 @@
 import { formatBytes } from '../shared/files';
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 import { extractShareUrls } from '../shared/share-url';
 import { start } from './engine';
 import { enqueueShares } from './enqueue';

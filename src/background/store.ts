@@ -8,9 +8,11 @@ import {
   type EventEntry,
   type QueueItem,
 } from '../shared/queue';
+import { createSerial } from '../shared/async';
+import { mergeHashes, type HashRecords } from '../shared/records-io';
 
 // 処理ログ。新しいものを先頭に、最大 MAX_EVENTS 件まで残す
-let eventLock: Promise<unknown> = Promise.resolve();
+const eventSerial = createSerial();
 export function logEvent(level: EventEntry['level'], message: string): Promise<void> {
   return logEvents([[level, message]]);
 }
@@ -29,9 +31,7 @@ export function logEvents(entries: [EventEntry['level'], string][]): Promise<voi
     events.unshift(...entries.map(([level, message]) => ({ at, level, message })).reverse());
     await chrome.storage.local.set({ [EVENTS_KEY]: events.slice(0, MAX_EVENTS) });
   };
-  const next = eventLock.then(run, run);
-  eventLock = next.catch(() => undefined);
-  return next;
+  return eventSerial(run);
 }
 
 export async function clearEvents(): Promise<void> {
@@ -39,12 +39,7 @@ export async function clearEvents(): Promise<void> {
 }
 
 // キューの読み書きを1本にまとめ、同時に書き換えて内容が消えるのを防ぐ
-let lock: Promise<unknown> = Promise.resolve();
-function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const next = lock.then(fn, fn);
-  lock = next.catch(() => undefined);
-  return next;
-}
+const exclusive = createSerial();
 
 /**
  * キューの中身を Service Worker の中に持っておく（指示役は毎秒、担当は段階ごとに読むため）。
@@ -109,7 +104,7 @@ export async function readEngine(): Promise<EngineState> {
 
 // 全体の状態の書き換えも1本にまとめる。
 // 読んでから書くまでの間に別の書き換え（一時停止など）が入ると、古い値で上書きして消してしまうため
-let engineLock: Promise<unknown> = Promise.resolve();
+const engineSerial = createSerial();
 export function writeEngine(
   patch: Partial<EngineState>,
   /** 書く直前の状態で確かめる条件。合わなければ書かない（止まった後に、止まる前の状況で上書きしないため） */
@@ -126,9 +121,7 @@ export function writeEngine(
     await chrome.storage.local.set({ [ENGINE_KEY]: next });
     return next;
   };
-  const next = engineLock.then(run, run);
-  engineLock = next.catch(() => undefined);
-  return next;
+  return engineSerial(run);
 }
 
 /**
@@ -136,7 +129,7 @@ export function writeEngine(
  * 消さない限り増え続けるので、キューと同じく Service Worker の中に持っておき、1件ごとに全体を読み直さない。
  * 書き換えるのはこのファイルだけ（画面は件数を出すのに storage を読むだけ）
  */
-type Hashes = Record<string, { name: string; at: number }>;
+type Hashes = HashRecords;
 let hashCache: Hashes | null = null;
 
 async function loadHashes(): Promise<Hashes> {
@@ -157,18 +150,42 @@ export async function isDownloaded(hash: string): Promise<boolean> {
 }
 
 // ダウンロード済みの記録の書き換えも1本にまとめる（同時に書くと片方の記録が消えるため）
-let hashLock: Promise<unknown> = Promise.resolve();
-function withHashLock(run: () => Promise<void>): Promise<void> {
-  const next = hashLock.then(run, run);
-  hashLock = next.catch(() => undefined);
-  return next;
-}
+const withHashLock = createSerial();
 
 /** ダウンロード済みの記録（重複の省略に使う）を全部消す */
 export function clearHashes(): Promise<void> {
   return withHashLock(async () => {
     await chrome.storage.local.remove(HASHES_KEY);
     hashCache = {};
+  });
+}
+
+/** ダウンロード済みの記録から、指定した中身だけを消す。消した数を返す */
+export function removeHashes(hashes: string[]): Promise<number> {
+  return withHashLock(async () => {
+    const next = { ...(await loadHashes()) };
+    let removed = 0;
+    for (const hash of hashes) {
+      if (next[hash]) {
+        delete next[hash];
+        removed++;
+      }
+    }
+    if (removed === 0) return 0;
+    await chrome.storage.local.set({ [HASHES_KEY]: next });
+    hashCache = next;
+    return removed;
+  });
+}
+
+/** 書き出したファイルから読んだ記録を足す（同じ中身は新しいほうを残す）。新しく増えた数を返す */
+export function importHashes(add: HashRecords): Promise<number> {
+  return withHashLock(async () => {
+    const next = { ...(await loadHashes()) };
+    const added = mergeHashes(next, add);
+    await chrome.storage.local.set({ [HASHES_KEY]: next });
+    hashCache = next;
+    return added;
   });
 }
 

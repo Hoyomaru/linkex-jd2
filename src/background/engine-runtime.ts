@@ -10,7 +10,7 @@ export const MAX_ATTEMPTS = 3;
 /** ダウンロードの空き待ち。JD2への確認はPCの中で済み軽いので、短めに見る */
 export const IDLE_WAIT_MS = 1_000;
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export { sleep } from '../shared/async';
 export const errorText = (e: unknown) => String((e as Error)?.message ?? e);
 
 export interface Runtime {

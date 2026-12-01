@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeError } from '../src/shared/error-text.ts';
+import { describeError, isStorageFull } from '../src/shared/error-text.ts';
 
 test('内部の印は、原因と対処がわかる文にする', () => {
   assert.match(describeError('tab_unresponsive'), /Linkexのタブが応答しません/);
@@ -17,5 +17,16 @@ test('知らないエラーはそのまま', () => {
 });
 
 test('拡張機能を読み込み直した後の古いページからの送信は、ページの読み込み直しを促す', () => {
-  assert.match(describeError('Could not establish connection. Receiving end does not exist.'), /このページを読み込み直してください/);
+  assert.match(
+    describeError('Could not establish connection. Receiving end does not exist.'),
+    /このページを読み込み直してください/,
+  );
+});
+
+test('保存領域があふれたエラーは、片付け方を添えた文にする', () => {
+  const raw = 'Resource::kQuotaBytes quota exceeded';
+  assert.equal(isStorageFull(raw), true);
+  assert.equal(isStorageFull('QUOTA_BYTES quota exceeded'), true);
+  assert.equal(isStorageFull('JD2に接続できません'), false);
+  assert.match(describeError(raw), /保存領域がいっぱい.*完了・省略を一覧から外す/);
 });

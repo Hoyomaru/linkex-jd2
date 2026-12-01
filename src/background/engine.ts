@@ -4,10 +4,11 @@
  * 両方で分け合う実行中の状態は engine-runtime.ts にある。
  */
 import { formatBytes, isFolder, unwrapFile } from '../shared/files';
+import { describeError, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
 import { IN_STORAGE_STATES, pickLeftovers, pickStarts, requeueBeforeSwitch, resetAfterSwitch } from '../shared/scheduler';
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 import { api, collectPages, DISK_SPACE_FULL, LinkexError, linkexOkAt, LinkexTrafficLimitError, LinkexTransientError } from './api';
 import { errorText, IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
 import { resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
@@ -52,6 +53,8 @@ const LINKEX_DOWN_LIMIT_MS = 10 * 60_000;
 const LINKEX_RETRY_MS = 10_000;
 
 let loopRunning = false;
+/** 担当が保存領域のあふれで失敗した（指示役も止めて知らせる） */
+let storageFullError: unknown = null;
 /** 保存〜削除を進めている件（ID → 担当が終わるまでの Promise） */
 const workers = new Map<string, Promise<void>>();
 
@@ -63,8 +66,12 @@ export function kick(): void {
   runLoop()
     .catch(async (e) => {
       failed = true;
+      // 保存領域があふれたら、状態も書けないので通知だけは出す（1分ごとの見回りで動かし直しても同じなので、知らせて待つ）
+      if (isStorageFull(errorText(e))) await notify('storage-full', '保存できないため止まりました', STORAGE_FULL_TEXT);
       // 止められた後なら、止まった理由のほうを残す
-      await writeEngine({ status: 'crashed', message: `処理が止まりました: ${errorText(e)}` }, (cur) => !cur.paused);
+      await writeEngine({ status: 'crashed', message: `処理が止まりました: ${describeError(errorText(e))}` }, (cur) => !cur.paused).catch(
+        () => undefined,
+      );
     })
     .finally(async () => {
       loopRunning = false;
@@ -105,6 +112,11 @@ export async function pause(): Promise<void> {
  */
 async function runLoop(): Promise<void> {
   while (true) {
+    if (storageFullError) {
+      const e = storageFullError;
+      storageFullError = null;
+      throw e;
+    }
     const engine = await readEngine();
     if (engine.paused) {
       // 動いている担当が区切りのよいところで止まるのを待つ
@@ -179,7 +191,14 @@ async function runLoop(): Promise<void> {
     for (const id of picks) {
       // 担当が思わぬ理由で失敗しても、全体の指示役は止めない（その件は次の周回で割り当て直す）
       const worker = runWorker(id)
-        .catch((e) => logEvent('warn', `処理中に問題が起きたため、やり直します: ${errorText(e)}`))
+        .catch(async (e) => {
+          // 保存領域があふれたら、やり直しても同じなので指示役ごと止める
+          if (isStorageFull(errorText(e))) {
+            storageFullError ??= e;
+            return;
+          }
+          await logEvent('warn', `処理中に問題が起きたため、やり直します: ${errorText(e)}`).catch(() => undefined);
+        })
         .finally(() => workers.delete(id));
       workers.set(id, worker);
     }

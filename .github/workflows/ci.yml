@@ -1,0 +1,73 @@
+# push と pull request のたびに、lint・型チェック・テスト・ビルドを回す。
+# v で始まるタグ（例: v2.9.0）を push したときは、ビルドした dist を zip にして Release に付ける
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # package.json の engines（テストが .ts をそのまま Node で動かすため 22.18 以上）
+          node-version: '22.x'
+          cache: npm
+      - run: npm ci
+      - name: lint と書式
+        run: npm run check
+      - name: 型チェック
+        run: npm run typecheck
+      - name: テスト
+        run: npm test
+      - name: ビルド
+        run: npm run build
+      - name: 版の番号がそろっているか
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          man=$(node -p "require('./public/manifest.json').version")
+          if [ "$pkg" != "$man" ]; then
+            echo "package.json ($pkg) と manifest.json ($man) の版が違います"; exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$pkg" ]; then
+            echo "タグ ${GITHUB_REF_NAME} と package.json の版 v$pkg が違います"; exit 1
+          fi
+      - name: 拡張機能を zip にする
+        if: github.ref_type == 'tag'
+        run: cd dist && zip -r "../linkex-jd2-${GITHUB_REF_NAME}.zip" .
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: linkex-jd2-${{ github.ref_name }}
+          path: linkex-jd2-${{ github.ref_name }}.zip
+
+  release:
+    needs: check
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linkex-jd2-${{ github.ref_name }}
+      - name: Release に zip を付ける
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="linkex-jd2-${GITHUB_REF_NAME}.zip"
+          # 手で Release を作ってあればそこに付け直し、無ければ作る
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "$file" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "$file" --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

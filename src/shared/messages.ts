@@ -2,6 +2,7 @@ import type { AccountRecords, AccountsSnapshot, AccountWarning } from './account
 import type { ImportAccount } from './account-import';
 import type { ImportAccountsResult } from '../background/linkex-bridge';
 import { describeError } from './error-text';
+import type { HashRecords } from './records-io';
 import type { Settings } from './settings';
 import type { WalkedFile } from './walk';
 
@@ -28,6 +29,10 @@ export type Request =
   | { type: 'dashboard.open'; tab?: string }
   | { type: 'events.clear' }
   | { type: 'hashes.clear' }
+  /** ダウンロード済みの記録から、指定した中身だけを消す */
+  | { type: 'hashes.remove'; hashes: string[] }
+  /** 書き出したファイルから読んだ記録を足す */
+  | { type: 'hashes.import'; hashes: HashRecords }
   | { type: 'queue.start' }
   | { type: 'queue.pause' }
   | { type: 'queue.retry'; id: string }
@@ -71,6 +76,10 @@ export interface ResponseMap {
   'dashboard.open': true;
   'events.clear': void;
   'hashes.clear': void;
+  /** 消した数 */
+  'hashes.remove': number;
+  /** 新しく増えた数 */
+  'hashes.import': number;
   'queue.start': void;
   'queue.pause': void;
   'queue.retry': void;

@@ -37,6 +37,6 @@ test('フォルダ名に使えない文字は置き換える', () => {
 });
 
 test('保存先がぶつかるかは、大文字と小文字を区別せずに比べる（Windows では同じファイルになる）', () => {
-  assert.equal(savePathKey('共有\A', 'Movie.MP4'), savePathKey('共有\a', 'movie.mp4'));
+  assert.equal(savePathKey('共有\\A', 'Movie.MP4'), savePathKey('共有\\a', 'movie.mp4'));
   assert.notEqual(savePathKey('共有', 'Ａ.mp4'), savePathKey('共有', 'A.mp4'));
 });

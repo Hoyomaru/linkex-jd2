@@ -1,13 +1,13 @@
 import type { Request, Response, ResponseMap } from '../shared/messages';
 import { FINISHED_STATES, type QueueItem } from '../shared/queue';
 import { IN_STORAGE_STATES, setSharePriority } from '../shared/scheduler';
-import { loadSettings, saveSettings } from '../shared/settings';
+import { loadSettings, saveSettings } from './settings-store';
 import { kick, pause, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab } from './linkex-tab';
 import { addDownload, getInfo, queryLinks, totalSpeed } from './jd2';
-import { clearEvents, clearHashes, mutateQueue, readEngine, readQueue } from './store';
+import { clearEvents, clearHashes, importHashes, mutateQueue, readEngine, readQueue, removeHashes } from './store';
 import { watchBadge } from './badge';
 import { createMenus, setupMenuClicks } from './menus';
 import { setupNotificationClick } from './notify';
@@ -16,6 +16,7 @@ import { checkTrafficNow, maintainAccounts } from './account-maintenance';
 import { importAccounts, loadRecords, readAccounts, updateRecord } from './linkex-accounts';
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
+import { checkJdUrl } from '../shared/jd-url';
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
   handle(message, sender.tab?.id)
@@ -166,8 +167,18 @@ const handlers: Handlers = {
 
   'events.clear': () => clearEvents(),
   'hashes.clear': () => clearHashes(),
+  'hashes.remove': (req) => removeHashes(req.hashes),
+  'hashes.import': (req) => importHashes(req.hashes),
   'settings.get': () => loadSettings(),
-  'settings.set': (req) => saveSettings(req.patch),
+  'settings.set': (req) => {
+    // 呼べない接続先は保存しない（保存すると、開始してから「つながらない」としか分からない）
+    if (req.patch.jdUrl !== undefined) {
+      const checked = checkJdUrl(req.patch.jdUrl);
+      if (!checked.ok) throw new Error(checked.error);
+      return saveSettings({ ...req.patch, jdUrl: checked.url });
+    }
+    return saveSettings(req.patch);
+  },
   'accounts.list': async () => {
     const [snapshot, settings] = await Promise.all([readAccounts({ fresh: true, noNewTab: true }), loadSettings()]);
     const records = await loadRecords();

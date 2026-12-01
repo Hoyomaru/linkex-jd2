@@ -1,3 +1,5 @@
+import { createSerial, sleep } from '../shared/async';
+import { createSharedWatcher } from '../shared/shared-watch';
 import {
   linkexBridgeCall,
   linkexBridgeCancelWalk,
@@ -6,7 +8,7 @@ import {
   type BridgeResult,
   type WalkResult,
 } from './linkex-bridge';
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 import { WALK_PROGRESS_KEY, type WalkProgress } from '../shared/walk';
 import { logEvent } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
@@ -15,7 +17,6 @@ const DRIVE_URL = 'https://www.linkex.io/drive/all';
 const DRIVE_PATTERN = 'https://www.linkex.io/drive/*';
 const TAB_KEY = 'linkexTabId';
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const isDrive = (url: string | undefined) => !!url?.startsWith('https://www.linkex.io/drive/');
 /** 記録に残すページの場所（クエリなどは付けない） */
@@ -370,20 +371,18 @@ async function relayProgress(tabId: number, token: string, state: { finished: bo
   }
 }
 
-let progressWrite: Promise<unknown> = Promise.resolve();
+const progressSerial = createSerial();
 function setProgress(token: string, value: WalkProgress | null): Promise<void> {
-  const next = progressWrite.then(async () => {
+  return progressSerial(async () => {
     const all = ((await chrome.storage.local.get(WALK_PROGRESS_KEY))[WALK_PROGRESS_KEY] ?? {}) as Record<string, WalkProgress>;
     if (value) all[token] = value;
     else delete all[token];
     await chrome.storage.local.set({ [WALK_PROGRESS_KEY]: all });
   });
-  progressWrite = next.catch(() => undefined);
-  return next;
 }
 
 // API呼び出しは同時に「同時に処理する数」本まで流す。始める間隔は設定どおりに空ける
-let startGate: Promise<unknown> = Promise.resolve();
+const startSerial = createSerial();
 let lastCallAt = 0;
 let activeCalls = 0;
 const callWaiters: (() => void)[] = [];
@@ -402,9 +401,7 @@ export function callLinkex(req: BridgeRequest, opts: { noNewTab?: boolean } = {}
     lastCallAt = Date.now();
     activeCalls++;
   };
-  const gate = startGate.then(begin, begin);
-  startGate = gate.catch(() => undefined);
-  return gate.then(async () => {
+  return startSerial(begin).then(async () => {
     try {
       return await run();
     } finally {
@@ -573,16 +570,26 @@ class TabFrozenError extends Error {}
  * 呼び出しの最中にタブが凍結・破棄されたら、すぐ失敗にする。
  * これがないと、返事の待ちの上限（20秒）まで待ってしまう
  */
+/**
+ * 凍結・破棄の見張り。同時に呼んでいる件がいくつあっても、タブごとに確かめるのは1本にまとめる
+ * （確かめる間隔は今までどおり FROZEN_POLL_MS。呼ぶたびに別々に確かめると、3本で1秒に約12回になっていた）
+ */
+const frozenWatcher = createSharedWatcher<number>(
+  async (tabId) => {
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    return Boolean(tab?.frozen || tab?.discarded);
+  },
+  FROZEN_POLL_MS,
+  () => new TabFrozenError('frozen'),
+);
+// タブの状態が変わった知らせを受けたら、次の周期を待たずに確かめる（受け取れない版でも、上の確かめが保険になる）
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  const info = changeInfo as { frozen?: boolean; discarded?: boolean };
+  if (info.frozen || info.discarded) frozenWatcher.trigger(tabId);
+});
+
 function watchFrozen(tabId: number): { promise: Promise<never>; stop: () => void } {
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const promise = new Promise<never>((_, reject) => {
-    timer = setInterval(async () => {
-      const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-      if (tab?.frozen || tab?.discarded) reject(new TabFrozenError('frozen'));
-    }, FROZEN_POLL_MS);
-  });
-  promise.catch(() => undefined); // 止めた後に失敗しても、未処理のエラーにしない
-  return { promise, stop: () => clearInterval(timer) };
+  return frozenWatcher.watch(tabId);
 }
 
 /**

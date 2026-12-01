@@ -1,7 +1,9 @@
+import { sleep } from '../shared/async';
 import { directHttpLink, findHandedLink } from '../shared/jd2-status';
 import type { JdInfo } from '../shared/messages';
-import { requestJd, type RequestOptions } from '../shared/jd2-request';
-import { loadSettings } from '../shared/settings';
+import { Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
+import { checkJdUrl } from '../shared/jd-url';
+import { loadSettings } from './settings-store';
 
 /**
  * JDownloader 2 のローカルAPI（詳細設定の「Deprecated Api」、初期値 http://127.0.0.1:3128）を呼ぶ。
@@ -21,8 +23,12 @@ const QUICK: RequestOptions = { attempts: 5, timeoutMs: 3_000 };
 
 async function jdWith<T>(options: RequestOptions, path: string, ...params: unknown[]): Promise<T> {
   const { jdUrl } = await loadSettings();
+  // 保存するときに確かめているが、前の版で保存した値は確かめていないので、呼ぶ前にも確かめる
+  // （呼べない接続先だと、呼び直しを待ってから「つながらない」としか分からないため）
+  const checked = checkJdUrl(jdUrl);
+  if (!checked.ok) throw new Jd2ConnectionError(`${checked.error}。専用ページの設定で直してください`);
   const query = params.map((p) => encodeURIComponent(JSON.stringify(p))).join('&');
-  const url = `${jdUrl.replace(/\/+$/, '')}/${path}${query ? `?${query}` : ''}`;
+  const url = `${checked.url}/${path}${query ? `?${query}` : ''}`;
 
   // 切られたら呼び直す。ずっとつながらなければ Jd2ConnectionError
   const res = await requestJd(url, options);
@@ -34,7 +40,6 @@ async function jdWith<T>(options: RequestOptions, path: string, ...params: unkno
   return json.data as T;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function getVersion(): Promise<number> {
   return jd<number>('jd/version');
