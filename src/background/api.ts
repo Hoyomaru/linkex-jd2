@@ -1,3 +1,4 @@
+import { sleep } from '../shared/async';
 import { judgeLogin } from '../shared/auth';
 import { describeError } from '../shared/error-text';
 import { bindLinkexApi } from '../shared/linkex-endpoints';
@@ -31,7 +32,6 @@ export const linkexOkAt = () => okAt;
 
 /** 一時的な失敗のとき、呼び直すまでの待ち時間（ミリ秒） */
 const RETRY_DELAYS_MS = [1_000, 3_000];
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function call<T>(method: 'get' | 'post', path: string, payload?: unknown): Promise<T> {
   const req = { method, path, ...(method === 'get' ? { params: payload } : { data: payload }) };

@@ -18,7 +18,19 @@ const TEXTS: Record<string, string> = {
 /** 拡張機能を読み込み直した後、古いページから送ったときの Edge のエラー */
 const STALE_PAGE = /Receiving end does not exist|Extension context invalidated/i;
 
+/** chrome.storage の保存領域があふれたときのエラー（QUOTA_BYTES quota exceeded など） */
+const STORAGE_FULL = /QUOTA_BYTES|quota exceeded/i;
+
+export const STORAGE_FULL_TEXT =
+  '拡張機能の保存領域がいっぱいで、キューや記録を保存できません。専用ページで「完了・省略を一覧から外す」を押すか、「ダウンロード済みの記録」を整理してください';
+
+/** 保存領域があふれたエラーか */
+export function isStorageFull(error: string): boolean {
+  return STORAGE_FULL.test(error);
+}
+
 export function describeError(error: string): string {
+  if (isStorageFull(error)) return `${STORAGE_FULL_TEXT}（${error}）`;
   if (STALE_PAGE.test(error)) return '拡張機能が更新されたため、つながりが切れました。このページを読み込み直してください';
   // 印のあとに詳しい中身（JSON など）が付くことがあるので、先頭の印で見分ける
   const code = /^([a-z_]+)(?:\s|$)/.exec(error)?.[1];

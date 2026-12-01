@@ -70,13 +70,16 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     let requests = 0;
 
     // 途中経過。Service Worker が少しずつ読みに来て、画面に件数を出す
-    const progressStore = ((window as any).__linkexJd2WalkProgress ??= {}) as Record<string, any>;
+    const page = window as any;
+    page.__linkexJd2WalkProgress ??= {};
+    const progressStore = page.__linkexJd2WalkProgress as Record<string, any>;
     const progress = { files: 0, bytes: 0, folders: 0, requests: 0, waitSec: 0, done: false };
     progressStore[token] = progress;
     // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
     // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
     const startedAt = Date.now();
-    const cancelStore = ((window as any).__linkexJd2WalkCancel ??= {}) as Record<string, number>;
+    page.__linkexJd2WalkCancel ??= {};
+    const cancelStore = page.__linkexJd2WalkCancel as Record<string, number>;
     const cancelled = () => (cancelStore[token] ?? 0) > startedAt;
 
     // すべての通信をまとめて concurrency 本までに抑える
@@ -99,7 +102,8 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     // 同じページで並べて読んでいる共有とも、この枠を分け合う（window に置く）
     const RATE_WINDOW_MS = 60_000;
     const RATE_BUDGET = 560; // ほかの呼び出しやページ自身の分に少し残す
-    const rate = ((window as any).__linkexJd2Rate ??= { sent: [] as number[], blockedUntil: 0 }) as {
+    page.__linkexJd2Rate ??= { sent: [] as number[], blockedUntil: 0 };
+    const rate = page.__linkexJd2Rate as {
       sent: number[];
       blockedUntil: number;
     };
@@ -296,7 +300,9 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
 
 /** linkexBridgeWalkShare で読んでいる最中の共有を止める（ページ内で実行。外の変数を参照してはいけない） */
 export function linkexBridgeCancelWalk(token: string): void {
-  ((window as any).__linkexJd2WalkCancel ??= {})[token] = Date.now();
+  const page = window as any;
+  page.__linkexJd2WalkCancel ??= {};
+  page.__linkexJd2WalkCancel[token] = Date.now();
 }
 
 export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult> {

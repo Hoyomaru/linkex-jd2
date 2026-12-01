@@ -8,6 +8,8 @@ import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { setMeter } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
 import { HASHES_KEY } from '../shared/queue';
+import { exportHashes, fileStamp, parseHashExport, searchHashes, type HashRecords } from '../shared/records-io';
+import { downloadText } from '../ui/download';
 import { cleanupRemovesFinished } from '../shared/jd2-status';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -87,7 +89,7 @@ const TABS = ['queue', 'log', 'settings', 'tools'];
 function showTab() {
   const name = location.hash.slice(1);
   const tab = TABS.includes(name) ? name : 'queue';
-  document.querySelectorAll<HTMLElement>('[data-page]').forEach((p) => (p.hidden = p.dataset.page !== tab));
+  for (const p of document.querySelectorAll<HTMLElement>('[data-page]')) p.hidden = p.dataset.page !== tab;
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((a) => {
     const active = a.dataset.tab === tab;
     a.classList.toggle('active', active);
@@ -230,6 +232,8 @@ form.addEventListener('submit', async (ev) => {
   clearTimeout(savedTimer);
   if (res.ok) {
     formDirty = false;
+    // 「http://」を補うなど、そろえた形で保存したので、欄にも出す
+    v('jdUrl').value = res.data.jdUrl;
     saved.textContent = adjusted.length ? `保存しました（範囲の外だったので、${adjusted.join('・')}直しました）` : '保存しました';
     saved.className = 'ok';
     // 丸めたことは読めるよう残し、うまくいっただけのときは少しで消す
@@ -404,12 +408,117 @@ setInterval(() => {
 }, 60_000);
 
 // ---------- ダウンロード済みの記録 ----------
-const showHashCount = (hashes: Record<string, unknown> | undefined) => {
-  $('hashes-count').textContent = `${Object.keys(hashes ?? {}).length.toLocaleString()}件`;
+let hashRecords: HashRecords = {};
+/** 探した結果として出す数の上限（多すぎると描くのが重いため） */
+const HASH_HITS_LIMIT = 100;
+/** 今の検索で出している記録の中身（「表示中を消す」で消す） */
+let shownHashes: string[] = [];
+
+const showHashCount = (hashes: HashRecords | undefined) => {
+  hashRecords = hashes ?? {};
+  $('hashes-count').textContent = `${Object.keys(hashRecords).length.toLocaleString()}件`;
+  renderHashHits();
 };
-void chrome.storage.local.get(HASHES_KEY).then((v) => showHashCount(v[HASHES_KEY] as Record<string, unknown> | undefined));
+
+/** 検索欄に入れた名前で記録を探して出す（空なら何も出さない） */
+function renderHashHits() {
+  const query = $<HTMLInputElement>('hashes-search').value;
+  const list = $('hashes-hits');
+  const note = $('hashes-search-note');
+  const removeShown = $('hashes-remove-shown');
+  list.textContent = '';
+  shownHashes = [];
+  if (!query.trim()) {
+    note.hidden = true;
+    removeShown.hidden = true;
+    return;
+  }
+  const { total, hits } = searchHashes(hashRecords, query, HASH_HITS_LIMIT);
+  shownHashes = hits.map((h) => h.hash);
+  note.hidden = false;
+  note.textContent =
+    total === 0 ? '当てはまる記録はありません' : total > hits.length ? `${total.toLocaleString()}件のうち新しい${hits.length}件を出しています` : `${total.toLocaleString()}件`;
+  removeShown.hidden = hits.length === 0;
+  removeShown.textContent = `表示中の${hits.length}件を消す`;
+  for (const hit of hits) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = hit.name;
+    const when = document.createElement('span');
+    when.className = 'muted';
+    when.textContent = new Date(hit.at).toLocaleString();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'small';
+    button.textContent = '消す';
+    button.title = '記録から消すと、次に同じ中身を追加したときにもう一度ダウンロードします';
+    button.addEventListener('click', () => void removeHashRecords([hit.hash], button));
+    li.append(name, when, button);
+    list.append(li);
+  }
+}
+
+async function removeHashRecords(hashes: string[], button: HTMLButtonElement) {
+  button.disabled = true;
+  try {
+    const res = await send({ type: 'hashes.remove', hashes });
+    if (!res.ok) throw new Error(res.error);
+    log(`ダウンロード済みの記録を ${res.data}件 消しました`);
+  } catch (e) {
+    showError(e);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** 拡張機能の保存領域の使用量を出す */
+async function showStorageUsage() {
+  try {
+    const bytes = await chrome.storage.local.getBytesInUse(null);
+    $('storage-usage').textContent = formatBytes(bytes);
+  } catch {
+    $('storage-usage').textContent = '取得できません';
+  }
+}
+
+void chrome.storage.local.get(HASHES_KEY).then((v) => showHashCount(v[HASHES_KEY] as HashRecords | undefined));
+void showStorageUsage();
+let usageTimer: ReturnType<typeof setTimeout> | undefined;
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes[HASHES_KEY]) showHashCount(changes[HASHES_KEY].newValue as Record<string, unknown> | undefined);
+  if (area !== 'local') return;
+  if (changes[HASHES_KEY]) showHashCount(changes[HASHES_KEY].newValue as HashRecords | undefined);
+  // 処理中は何度も変わるので、まとめて数え直す
+  clearTimeout(usageTimer);
+  usageTimer = setTimeout(() => void showStorageUsage(), 2_000);
+});
+$('hashes-search').addEventListener('input', () => renderHashHits());
+$('hashes-remove-shown').addEventListener('click', (ev) => {
+  const button = ev.currentTarget as HTMLButtonElement;
+  if (!secondPress(button, `もう一度押すと${shownHashes.length}件を消します`)) return;
+  void removeHashRecords([...shownHashes], button);
+});
+$('hashes-export').addEventListener('click', () => {
+  const now = Date.now();
+  downloadText(`linkex-jd2-downloaded-${fileStamp(now)}.json`, exportHashes(hashRecords, now), 'application/json');
+  log(`ダウンロード済みの記録を ${Object.keys(hashRecords).length}件 書き出しました`);
+});
+$('hashes-import').addEventListener('click', () => $<HTMLInputElement>('hashes-import-file').click());
+$<HTMLInputElement>('hashes-import-file').addEventListener('change', async (ev) => {
+  const input = ev.currentTarget as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const parsed = parseHashExport((await file.text()).replace(/^\uFEFF/, ''));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const res = await send({ type: 'hashes.import', hashes: parsed.hashes });
+    if (!res.ok) throw new Error(res.error);
+    const message = `ダウンロード済みの記録を読み込みました（${Object.keys(parsed.hashes).length}件のうち、新しく増えたのは ${res.data}件${parsed.skipped ? `。形が崩れていた ${parsed.skipped}件は読み飛ばしました` : ''}）`;
+    log(message);
+    queueView.showNotice(message);
+  } catch (e) {
+    showError(e);
+  }
 });
 $('hashes-clear').addEventListener('click', async (ev) => {
   const button = ev.currentTarget as HTMLButtonElement;

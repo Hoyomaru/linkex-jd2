@@ -17,6 +17,8 @@ import type { TrafficInfo } from '../shared/estimate';
 import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate } from '../ui/summary';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { ArmedKeys, secondPress } from '../ui/confirm';
+import { downloadText } from '../ui/download';
+import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -157,6 +159,10 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
 
   // ---------- 処理ログ ----------
   run($('events-clear'), () => must(send({ type: 'events.clear' })), { confirm: 'もう一度押すと消します' });
+  $('events-export').addEventListener('click', () => {
+    // 絞り込みに関係なく、残っている全部を書き出す
+    downloadText(`linkex-jd2-log-${fileStamp(Date.now())}.txt`, formatEventsText(events));
+  });
   for (const chip of document.querySelectorAll<HTMLButtonElement>('#event-filters .chip')) {
     chip.addEventListener('click', () => {
       eventLevel = chip.dataset.level as 'all' | 'problem';

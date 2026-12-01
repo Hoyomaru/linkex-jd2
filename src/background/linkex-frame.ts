@@ -1,3 +1,4 @@
+import { sleep } from '../shared/async';
 import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
 import { logEvent } from './store';
@@ -21,7 +22,6 @@ const IDLE_CHECK_MS = 60_000;
 /** その確かめの待ち時間の上限 */
 const PING_TIMEOUT_MS = 1_500;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class FrameTimeout extends Error {}
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

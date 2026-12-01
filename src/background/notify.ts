@@ -1,4 +1,4 @@
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 
 /**
  * Windowsの通知を出す。設定で切っていれば何もしない。

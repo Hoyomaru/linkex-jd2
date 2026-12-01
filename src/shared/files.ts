@@ -32,6 +32,7 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 export function sanitizeName(name: string, fallback = '_'): string {
   let s = String(name ?? '')
     .replace(/[\\/:*?"<>|]/g, '_')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: ファイル名に使えない制御文字を消すため
     .replace(/[\u0000-\u001f]/g, '')
     .replace(/[. ]+$/, '')
     .trim();

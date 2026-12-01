@@ -3,6 +3,7 @@
  * ログイン情報の保存と更新は Web版に任せ、拡張機能は切り替え先（currentUid）を指定するだけ。
  * 判定（どれに切り替えるか・期限・更新するか）は shared/accounts.ts にある。
  */
+import { createSerial } from '../shared/async';
 import { RECHECK_MS, TRAFFIC_WINDOW_MS, type AccountRecord, type AccountRecords, type AccountsSnapshot } from '../shared/accounts';
 import type { RefreshResult, TrafficResult } from '../content/account-ops';
 import type { ImportAccount } from '../shared/account-import';
@@ -77,13 +78,13 @@ export async function loadRecords(): Promise<AccountRecords> {
   return ((await chrome.storage.local.get(ACCOUNT_STATE_KEY))[ACCOUNT_STATE_KEY] ?? {}) as AccountRecords;
 }
 
-let recordWrite: Promise<unknown> = Promise.resolve();
+const recordSerial = createSerial();
 /**
  * アカウントの記録を書き換える。値が undefined の項目は消す。patch が null ならアカウントごと消す。
  * 書き込みは1本の鎖で順に行う（同時に書いて、片方の変更が消えないように）
  */
 export function updateRecord(uid: string, patch: Partial<AccountRecord> | null): Promise<void> {
-  const next = recordWrite.then(async () => {
+  return recordSerial(async () => {
     const all = await loadRecords();
     if (patch === null) {
       delete all[uid];
@@ -94,8 +95,6 @@ export function updateRecord(uid: string, patch: Partial<AccountRecord> | null):
     }
     await chrome.storage.local.set({ [ACCOUNT_STATE_KEY]: all });
   });
-  recordWrite = next.catch(() => undefined);
-  return next;
 }
 
 /**

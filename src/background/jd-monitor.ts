@@ -1,13 +1,13 @@
 /**
  * JD2 に渡した件の見届け。JD2 のダウンロード一覧を取り込み、完了・失敗・進まない件を反映する。
  */
-import { formatBytes } from '../shared/files';
 import { jdLinkState, missingConfirmMs } from '../shared/jd2-status';
+import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch } from '../shared/jd-watch';
 import type { QueueItem } from '../shared/queue';
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { errorText, MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
-import { discardLinks, nudgeLinks, queryLinks, type JdLink } from './jd2';
+import { discardLinks, nudgeLinks, queryLinks } from './jd2';
 import { notify } from './notify';
 import { logEvent, logEvents, readEngine, readQueue, rememberHashes, updateItems } from './store';
 
@@ -58,30 +58,23 @@ async function watchStall(loaded: number, active: number): Promise<void> {
   await notify('stalled', 'ダウンロードが進んでいません', `JD2で${minutes}分以上進んでいません。JD2の画面を確認してください`);
 }
 
-/** JD2で動いているのにこの時間進まなければ、止めて動かし直す。動かし直してもまた進まなければ、やり直す */
-const STUCK_MS = 10 * 60_000;
-const stuckWatch = new Map<string, { bytes: number; since: number; nudged: boolean }>();
+/** 動いているのに進まないリンクの見張り（JD2のリンクID →） */
+const stuckWatch = new Map<string, StuckWatch>();
+/**
+ * 最後に JD2 の一覧で見た、リンクの受け取り量と速さ（JD2のリンクID →）。
+ * 一覧から消えた件が、消える前に受け取り終えていたかを見込むのに使う
+ */
+const lastSeen = new Map<string, LastSeen>();
 
-/** 動いているのに進まないリンクを見張る。nudge: 止めて動かし直す / give-up: 失敗としてやり直す */
-function watchStuck(jdId: string, link: JdLink): 'ok' | 'nudge' | 'give-up' {
-  const bytes = link.bytesLoaded ?? 0;
-  if (!link.running || (link.speed ?? 0) > 0) {
-    stuckWatch.delete(jdId);
-    return 'ok';
-  }
-  const w = stuckWatch.get(jdId);
-  if (!w || bytes !== w.bytes) {
-    stuckWatch.set(jdId, { bytes, since: Date.now(), nudged: false });
-    return 'ok';
-  }
-  if (Date.now() - w.since < STUCK_MS) return 'ok';
-  if (!w.nudged) {
-    w.nudged = true;
-    w.since = Date.now();
-    return 'nudge';
-  }
-  stuckWatch.delete(jdId);
-  return 'give-up';
+/**
+ * Service Worker が起き直した後は、最後に見た様子を覚えていない。保存してある進み具合（30秒ごと）で
+ * 受け取り終えていたと分かるときだけ使い、分からなければ「確かめられない」にする
+ * （保存が古いだけで、本当は受け取り終えていたかもしれないので、足りないとは決めつけない）
+ */
+function savedProgress(item: QueueItem): LastSeen | undefined {
+  const expected = expectedSize(item);
+  if (expected === null || (item.completedLength ?? 0) < expected) return undefined;
+  return { bytes: item.completedLength ?? 0, speed: 0, at: item.updatedAt, running: false };
 }
 
 async function doRefreshDownloads(): Promise<void> {
@@ -106,7 +99,8 @@ async function doRefreshDownloads(): Promise<void> {
     stillActive.reduce((sum, i) => sum + (byId.get(i.jdId!)?.bytesLoaded ?? 0), 0),
     stillActive.length,
   );
-  const confirmMs = missingConfirmMs(Date.now(), firstListOkAt, lastListFailAt);
+  const now = Date.now();
+  const confirmMs = missingConfirmMs(now, firstListOkAt, lastListFailAt);
   const patches = new Map<string, Partial<QueueItem>>();
   /** 完了した件の中身（ダウンロード済みとして、まとめて1回で記録する） */
   const downloaded: { hash: string; name: string }[] = [];
@@ -117,71 +111,55 @@ async function doRefreshDownloads(): Promise<void> {
   // 動いているのに進まないリンク。止めて動かし直す
   const toNudge: string[] = [];
   for (const item of items) {
-    const link = byId.get(item.jdId!);
-    const state = jdLinkState(link, item.fileSize ?? null);
-    const stuck = state === 'active' && link ? watchStuck(item.jdId!, link) : 'ok';
-    if (stuck === 'nudge') {
-      toNudge.push(item.jdId!);
-      logs.push(['warn', `JD2で${STUCK_MS / 60_000}分以上進まないため、止めて動かし直します: ${item.name}`]);
+    const jdId = item.jdId!;
+    const link = byId.get(jdId);
+    let stuck: 'ok' | 'nudge' | 'give-up' = 'ok';
+    if (link && jdLinkState(link, item.fileSize ?? null) === 'active') {
+      const step = stuckStep(stuckWatch.get(jdId), link, now);
+      stuck = step.verdict;
+      if (step.next) stuckWatch.set(jdId, step.next);
+      else stuckWatch.delete(jdId);
     }
-    const progress: Partial<QueueItem> = link
-      ? {
-          totalLength: link.bytesTotal && link.bytesTotal > 0 ? link.bytesTotal : undefined,
-          completedLength: link.bytesLoaded ?? 0,
-        }
-      : {};
-    if (state !== 'missing') missingSince.delete(item.jdId!);
-    if (state === 'missing') {
-      // 一覧から消えている（JD2の設定で完了後に自動で片付けられた・手で消された）。渡せた時点で成功とみなす。
-      // ただし JD2 の起動直後などは一覧が一時的に空で返ることがあるので、消えたままなのを確かめてから
-      // （JD2 がしばらく問題なく応答していれば数秒、そうでなければ1分。missingConfirmMs）
-      const since = missingSince.get(item.jdId!) ?? Date.now();
-      missingSince.set(item.jdId!, since);
-      if (Date.now() - since < confirmMs) continue;
-      missingSince.delete(item.jdId!);
-      if (item.hash) downloaded.push({ hash: item.hash, name: item.name });
-      patches.set(item.id, { state: 'done', jdId: undefined, note: 'JD2の一覧になし' });
-      logs.push(['info', `完了（JD2の一覧になし）: ${item.name}`]);
-    } else if (state === 'held') {
-      // JD2 で無効にされた・スキップされた（「ファイルがあります」でスキップを選んだなど）。
-      // 利用者の操作かもしれないので、失敗にして落としかけのファイルを消したりはせず、知らせるだけにする
-      const note = 'JD2で無効・スキップにされています（JD2で有効に戻すと続きます）';
-      if (item.note !== note) {
-        patches.set(item.id, { ...progress, note });
-        logs.push(['warn', `JD2で無効・スキップにされたため、待っています: ${item.name}`]);
-      }
-    } else if (state === 'done') {
-      if (item.hash) downloaded.push({ hash: item.hash, name: item.name });
-      patches.set(item.id, { ...progress, state: 'done', jdId: undefined });
-      logs.push(['info', `完了: ${item.name}`]);
-    } else if (state === 'failed' || state === 'truncated' || stuck === 'give-up') {
-      toDiscard.push(item.jdId!);
-      const attempts = item.attempts + 1;
-      const reason =
-        stuck === 'give-up'
-          ? `動かし直しても${STUCK_MS / 60_000}分以上進みませんでした`
-          : state === 'truncated'
-          ? `途中で切れました（${formatBytes(Math.max(link?.bytesLoaded ?? 0, link?.bytesTotal ?? 0))} / ${formatBytes(item.fileSize ?? null)}）`
-          : link?.status || '不明';
-      patches.set(item.id, {
-        ...progress,
-        attempts,
-        jdId: undefined,
-        state: attempts >= MAX_ATTEMPTS ? 'error' : 'retry',
-        error: `JD2でのダウンロード失敗: ${reason}`,
-      });
-      logs.push([attempts >= MAX_ATTEMPTS ? 'error' : 'warn', `JD2でのダウンロード失敗: ${item.name} — ${reason}`]);
+    let missingFor = 0;
+    if (link) {
+      missingSince.delete(jdId);
     } else {
-      // 進み具合だけなら、変わっていて、前に保存してから時間がたったときだけ書く
-      const changed =
-        progress.totalLength !== item.totalLength || progress.completedLength !== (item.completedLength ?? 0);
-      const due = Date.now() - (progressSavedAt.get(item.id) ?? 0) >= PROGRESS_SAVE_MS;
-      // 無効・スキップから戻ったら、そのメモは消す
-      const heldNote = item.note?.startsWith('JD2で無効・スキップ') ? { note: undefined } : {};
-      if ((changed && (due || progress.totalLength !== item.totalLength)) || 'note' in heldNote) {
-        patches.set(item.id, { ...progress, ...heldNote });
-        progressSavedAt.set(item.id, Date.now());
-      }
+      const since = missingSince.get(jdId) ?? now;
+      missingSince.set(jdId, since);
+      missingFor = now - since;
+    }
+    const decision = decideDownload({
+      item,
+      link,
+      stuck,
+      missingFor,
+      confirmMs,
+      lastSeen: lastSeen.get(jdId) ?? savedProgress(item),
+      now,
+      progressDue: now - (progressSavedAt.get(item.id) ?? 0) >= PROGRESS_SAVE_MS,
+      maxAttempts: MAX_ATTEMPTS,
+    });
+    if (link) {
+      lastSeen.set(jdId, {
+        bytes: Math.max(link.bytesLoaded ?? 0, link.finished ? (link.bytesTotal ?? 0) : 0),
+        speed: link.speed ?? 0,
+        at: now,
+        running: Boolean(link.running) || (link.speed ?? 0) > 0,
+      });
+    }
+    if (decision.nudge) toNudge.push(jdId);
+    if (decision.discard) toDiscard.push(jdId);
+    if (decision.remember && item.hash) downloaded.push({ hash: item.hash, name: item.name });
+    if (decision.log) logs.push(decision.log);
+    if (decision.patch) {
+      patches.set(item.id, decision.patch);
+      if (decision.progressSaved) progressSavedAt.set(item.id, now);
+    }
+    // 見届けを終えた件の記録は捨てる
+    if (decision.patch?.state) {
+      missingSince.delete(jdId);
+      lastSeen.delete(jdId);
+      stuckWatch.delete(jdId);
     }
   }
   await rememberHashes(downloaded);

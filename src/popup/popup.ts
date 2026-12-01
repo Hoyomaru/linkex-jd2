@@ -1,5 +1,5 @@
 import { formatBytes, formatEta, formatSpeed, percent } from '../shared/format';
-import { type TrafficInfo } from '../shared/estimate';
+import type { TrafficInfo } from '../shared/estimate';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate, setMeter, speedText } from '../ui/summary';
 import { linkexPeek } from '../shared/linkex-api';
 import { send } from '../shared/messages';
@@ -107,6 +107,7 @@ function collectLinksInPage(): FoundLink[] {
       found.push({ url: m, text: (a.textContent ?? '').trim().slice(0, 120) });
     }
   }
+  // biome-ignore lint/performance/useDomNodeTextContent: 画面に見えている文字だけから拾うため（隠れた要素の中は拾わない）
   for (const m of (document.body?.innerText ?? '').match(pattern) ?? []) found.push({ url: m, text: '' });
   return found;
 }

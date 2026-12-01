@@ -105,7 +105,10 @@
               <button class="chip active" data-level="all" aria-pressed="true">すべて</button>
               <button class="chip" data-level="problem" aria-pressed="false">警告・エラーだけ</button>
             </div>
-            <button id="events-clear">ログを消す</button>
+            <div class="row">
+              <button id="events-export">書き出す</button>
+              <button id="events-clear">ログを消す</button>
+            </div>
           </div>
           <ol id="events" class="events"></ol>
         </section>
@@ -191,9 +194,20 @@
           <h2>ダウンロード済みの記録</h2>
           <p class="hint">同じ中身のファイルを「重複のため省略」にするための記録です。消すと、以前ダウンロードしたファイルも次からはもう一度ダウンロードします。キュー・設定・処理ログは残ります。</p>
           <div class="row">
-            <button type="button" id="hashes-clear" class="danger">記録を消す</button>
+            <button type="button" id="hashes-clear" class="danger">記録を全部消す</button>
+            <button type="button" id="hashes-export">書き出す</button>
+            <button type="button" id="hashes-import">読み込む</button>
+            <input type="file" id="hashes-import-file" accept=".json,application/json" hidden />
             <span id="hashes-count" class="muted"></span>
           </div>
+          <p class="hint">書き出す・読み込む：記録をファイルにして、別のPCに移せます（読み込むと今の記録に足します。同じ中身は新しいほうを残します）。</p>
+          <div class="row">
+            <input type="search" id="hashes-search" placeholder="ファイル名で探す（もう一度ダウンロードしたいものを消す）" aria-label="ダウンロード済みの記録をファイル名で探す" style="flex: 1" />
+            <button type="button" id="hashes-remove-shown" class="danger" hidden>表示中を消す</button>
+          </div>
+          <p id="hashes-search-note" class="hint" hidden></p>
+          <ul id="hashes-hits" class="hash-hits"></ul>
+          <p class="hint">拡張機能の保存領域の使用量：<span id="storage-usage">—</span></p>
         </section>
       </div>
 

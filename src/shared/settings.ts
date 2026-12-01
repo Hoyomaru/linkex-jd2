@@ -55,7 +55,7 @@ export interface Settings {
   accountsDisabled: string[];
 }
 
-const DEFAULT_SETTINGS: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   jdUrl: 'http://127.0.0.1:3128',
   downloadDir: '',
   apiIntervalMs: 300,
@@ -73,21 +73,15 @@ const DEFAULT_SETTINGS: Settings = {
   accountsDisabled: [],
 };
 
-const KEY = 'settings';
+export const SETTINGS_KEY = 'settings';
 
-export async function loadSettings(): Promise<Settings> {
-  const stored = await chrome.storage.local.get(KEY);
+/** 保存されている設定に初期値を補い、使わなくなった設定を落とす */
+export function normalizeSettings(stored: unknown): Settings {
   // 使わなくなった設定は落とす（Motrix版の rpcUrl・rpcSecret、いつも確かめるようにした pauseOnTrafficLimit）
-  const { rpcUrl: _url, rpcSecret: _secret, pauseOnTrafficLimit: _pause, ...rest } = (stored[KEY] ?? {}) as Partial<Settings> & {
+  const { rpcUrl: _url, rpcSecret: _secret, pauseOnTrafficLimit: _pause, ...rest } = (stored ?? {}) as Partial<Settings> & {
     rpcUrl?: string;
     rpcSecret?: string;
     pauseOnTrafficLimit?: boolean;
   };
   return { ...DEFAULT_SETTINGS, ...rest };
-}
-
-export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = { ...(await loadSettings()), ...patch };
-  await chrome.storage.local.set({ [KEY]: next });
-  return next;
 }

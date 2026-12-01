@@ -8,7 +8,7 @@
 import { formatBytes } from '../shared/files';
 import { accountsToCheck, needsRefresh, TRAFFIC_CHECK_MS, type AccountsSnapshot } from '../shared/accounts';
 import type { TrafficResult } from '../content/account-ops';
-import { loadSettings } from '../shared/settings';
+import { loadSettings } from './settings-store';
 import { accountName, checkAccountTraffic, loadRecords, readAccounts, refreshAccountTokens, updateRecord } from './linkex-accounts';
 import { logEvent } from './store';
 
