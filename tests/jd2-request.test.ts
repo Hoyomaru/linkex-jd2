@@ -24,7 +24,11 @@ test('3回続けて切られても、その後つながれば結果を返す', a
 
 test('本文を読む途中で止まったら、呼び直す', async () => {
   const stalled = () =>
-    Promise.resolve({ ok: true, status: 200, text: () => Promise.reject(new DOMException('timeout', 'TimeoutError')) } as unknown as Response);
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => Promise.reject(new DOMException('timeout', 'TimeoutError')),
+    } as unknown as Response);
   const s = sequence(stalled, () => ok({ data: 'v' }));
   const r = await requestJd('http://x', { fetchFn: s.fetchFn, sleep: noWait });
   assert.deepEqual(r.json, { data: 'v' });

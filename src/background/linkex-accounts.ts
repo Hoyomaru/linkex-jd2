@@ -4,7 +4,13 @@
  * 判定（どれに切り替えるか・期限・更新するか）は shared/accounts.ts にある。
  */
 import { createSerial } from '../shared/async';
-import { RECHECK_MS, TRAFFIC_WINDOW_MS, type AccountRecord, type AccountRecords, type AccountsSnapshot } from '../shared/accounts';
+import {
+  RECHECK_MS,
+  TRAFFIC_WINDOW_MS,
+  type AccountRecord,
+  type AccountRecords,
+  type AccountsSnapshot,
+} from '../shared/accounts';
 import type { RefreshResult, TrafficResult } from '../content/account-ops';
 import type { ImportAccount } from '../shared/account-import';
 import { linkexImportAccounts, linkexReadAccounts, linkexSwitchAccount, type ImportAccountsResult } from './linkex-bridge';
@@ -111,7 +117,9 @@ export async function rememberAccounts(s: AccountsSnapshot): Promise<void> {
 
 /** 転送量の残りがあると分かったら、今のアカウントの「尽きた」印を外す */
 function clearExhausted(rec: AccountRecord | undefined): Partial<AccountRecord> {
-  return rec?.exhaustedAt !== undefined || rec?.checkAgainAt !== undefined ? { exhaustedAt: undefined, checkAgainAt: undefined } : {};
+  return rec?.exhaustedAt !== undefined || rec?.checkAgainAt !== undefined
+    ? { exhaustedAt: undefined, checkAgainAt: undefined }
+    : {};
 }
 
 /** /traffic で調べた今のアカウントの転送量を記録する。残りがあれば「尽きた」印を外す */

@@ -23,7 +23,10 @@ export function secondPress(button: HTMLButtonElement, confirmLabel: string): bo
   button.dataset.label = button.textContent ?? '';
   button.textContent = confirmLabel;
   button.classList.add('armed');
-  timers.set(button, setTimeout(() => disarm(button), ARM_MS));
+  timers.set(
+    button,
+    setTimeout(() => disarm(button), ARM_MS),
+  );
   return false;
 }
 

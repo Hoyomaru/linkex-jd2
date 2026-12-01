@@ -58,7 +58,11 @@ const SPEED_SLACK = 2;
  * - incomplete: 受け取り終えていない（手で消された・止まったまま消えた、など）
  * - unknown: 確かめられない（大きさが分からない・最後に見た量を覚えていない）
  */
-export function missingVerdict(expected: number | null, seen: LastSeen | undefined, now: number): 'complete' | 'incomplete' | 'unknown' {
+export function missingVerdict(
+  expected: number | null,
+  seen: LastSeen | undefined,
+  now: number,
+): 'complete' | 'incomplete' | 'unknown' {
   if (expected === null || expected <= 0 || !seen) return 'unknown';
   if (seen.bytes >= expected) return 'complete';
   if (!seen.running || seen.speed <= 0) return 'incomplete';

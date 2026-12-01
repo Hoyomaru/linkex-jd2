@@ -32,7 +32,14 @@ export function parseHashExport(text: string): { ok: true; hashes: HashRecords; 
   let skipped = 0;
   for (const [hash, rec] of Object.entries(obj.hashes as Record<string, unknown>)) {
     const r = rec as { name?: unknown; at?: unknown } | null;
-    if (!hash || !r || typeof r !== 'object' || typeof r.name !== 'string' || typeof r.at !== 'number' || !Number.isFinite(r.at)) {
+    if (
+      !hash ||
+      !r ||
+      typeof r !== 'object' ||
+      typeof r.name !== 'string' ||
+      typeof r.at !== 'number' ||
+      !Number.isFinite(r.at)
+    ) {
       skipped++;
       continue;
     }

@@ -9,7 +9,11 @@ import { callLinkex, LinkexLoginError } from './linkex-tab';
 export const DISK_SPACE_FULL = 413300;
 
 export class LinkexError extends Error {
-  constructor(message: string, readonly code: number | null = null, readonly detail: unknown = null) {
+  constructor(
+    message: string,
+    readonly code: number | null = null,
+    readonly detail: unknown = null,
+  ) {
     super(message);
   }
 }
@@ -50,7 +54,9 @@ async function call<T>(method: 'get' | 'post', path: string, payload?: unknown):
       throw new LinkexLoginError(`${path}: ${res.error}`);
     }
     if (isTransientLinkexFailure(res)) {
-      throw new LinkexTransientError(`Linkexが一時的に応答しません: ${path}: ${res.error}${res.status ? `（HTTP ${res.status}）` : ''}`);
+      throw new LinkexTransientError(
+        `Linkexが一時的に応答しません: ${path}: ${res.error}${res.status ? `（HTTP ${res.status}）` : ''}`,
+      );
     }
     if (isTrafficRefusal(path, res)) {
       throw new LinkexTrafficLimitError(`転送量の上限に達したため、LinkexがURLを出しません: ${path}: ${res.error}`);

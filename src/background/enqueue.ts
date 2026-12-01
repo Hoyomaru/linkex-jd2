@@ -24,7 +24,10 @@ export async function enqueueShares(text: string, pageTabId?: number): Promise<E
     while (nextIndex < tokens.length) {
       const index = nextIndex++;
       const token = tokens[index];
-      const res = await walkShareInTab(token, { pageTabId }).catch((e) => ({ ok: false as const, error: String(e?.message ?? e) }));
+      const res = await walkShareInTab(token, { pageTabId }).catch((e) => ({
+        ok: false as const,
+        error: String(e?.message ?? e),
+      }));
       if (res.ok) {
         walked[index] = { token, shareName: res.shareName, files: res.files, collapseRoot: singleTopFolder(res.files) !== null };
       } else {

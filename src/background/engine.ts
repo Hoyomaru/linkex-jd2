@@ -9,14 +9,39 @@ import { Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
 import { IN_STORAGE_STATES, pickLeftovers, pickStarts, requeueBeforeSwitch, resetAfterSwitch } from '../shared/scheduler';
 import { loadSettings } from './settings-store';
-import { api, collectPages, DISK_SPACE_FULL, LinkexError, linkexOkAt, LinkexTrafficLimitError, LinkexTransientError } from './api';
-import { errorText, IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
+import {
+  api,
+  collectPages,
+  DISK_SPACE_FULL,
+  LinkexError,
+  linkexOkAt,
+  LinkexTrafficLimitError,
+  LinkexTransientError,
+} from './api';
+import {
+  errorText,
+  IDLE_WAIT_MS,
+  MAX_ATTEMPTS,
+  noteJdDown,
+  resetRuntime,
+  runtime,
+  sleep,
+  stopWithNotice,
+} from './engine-runtime';
 import { resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
 import { LinkexLoginError, takeFrozenReloads } from './linkex-tab';
 import { refreshFrame } from './linkex-frame';
-import { accountName, loadRecords, noteExhausted, noteTraffic, readAccounts, switchAccount, updateRecord } from './linkex-accounts';
+import {
+  accountName,
+  loadRecords,
+  noteExhausted,
+  noteTraffic,
+  readAccounts,
+  switchAccount,
+  updateRecord,
+} from './linkex-accounts';
 import { nextResume, pickNextAccount, RECHECK_MS } from '../shared/accounts';
 import { notify } from './notify';
 import { logEvent, readEngine, readQueue, updateItem, writeEngine } from './store';
@@ -69,9 +94,10 @@ export function kick(): void {
       // 保存領域があふれたら、状態も書けないので通知だけは出す（1分ごとの見回りで動かし直しても同じなので、知らせて待つ）
       if (isStorageFull(errorText(e))) await notify('storage-full', '保存できないため止まりました', STORAGE_FULL_TEXT);
       // 止められた後なら、止まった理由のほうを残す
-      await writeEngine({ status: 'crashed', message: `処理が止まりました: ${describeError(errorText(e))}` }, (cur) => !cur.paused).catch(
-        () => undefined,
-      );
+      await writeEngine(
+        { status: 'crashed', message: `処理が止まりました: ${describeError(errorText(e))}` },
+        (cur) => !cur.paused,
+      ).catch(() => undefined);
     })
     .finally(async () => {
       loopRunning = false;
@@ -143,7 +169,12 @@ async function runLoop(): Promise<void> {
 
     // 自分のストレージに残ったコピー（時間切れの後に遅れてできたもの・削除の途中で止まったものなど）を片付ける。
     // Linkex側で処理中の件があると、保存したばかりのコピーを消してしまうので、手が空いているときだけ
-    if (settings.cleanupLeftovers && workers.size === 0 && prep.length === 0 && Date.now() - runtime.cleanedAt >= CLEANUP_INTERVAL_MS) {
+    if (
+      settings.cleanupLeftovers &&
+      workers.size === 0 &&
+      prep.length === 0 &&
+      Date.now() - runtime.cleanedAt >= CLEANUP_INTERVAL_MS
+    ) {
       runtime.cleanedAt = Date.now();
       if (await cleanupLeftovers(items)) runtime.budget = null;
     }
@@ -314,7 +345,8 @@ async function cleanupLeftovers(items: QueueItem[]): Promise<number> {
   } catch (e) {
     await logEvent('warn', `残ったファイルの片付けに失敗しました: ${errorText(e)}`);
   }
-  if (count > 0) await logEvent('info', `自分のストレージに残っていたファイルを ${count}件（${formatBytes(bytes)}）完全削除しました`);
+  if (count > 0)
+    await logEvent('info', `自分のストレージに残っていたファイルを ${count}件（${formatBytes(bytes)}）完全削除しました`);
   return count;
 }
 
@@ -436,7 +468,9 @@ async function processItem(item: QueueItem): Promise<void> {
       }
       if (Date.now() - runtime.linkexDownSince >= LINKEX_DOWN_LIMIT_MS) {
         runtime.linkexDownSince = 0;
-        await stopWithNotice(`Linkexが${LINKEX_DOWN_LIMIT_MS / 60_000}分以上応答しません。ネットの接続を確かめてから「開始」を押してください`);
+        await stopWithNotice(
+          `Linkexが${LINKEX_DOWN_LIMIT_MS / 60_000}分以上応答しません。ネットの接続を確かめてから「開始」を押してください`,
+        );
         return;
       }
       await updateItem(item.id, { note: 'Linkexの応答待ち' });
@@ -452,7 +486,10 @@ async function processItem(item: QueueItem): Promise<void> {
       // 件ごとの失敗には数えず、新しい件を始めずに待つ（保存済みのコピーは消さずに置いておく）。
       // 待っている間に、ほかの件が同じ理由で断られてもログは1回だけ
       if (Date.now() >= runtime.trafficWaitUntil) {
-        await logEvent('warn', `転送量の上限に達したため、LinkexがURLを出しません。転送量が戻るまで待機します（5分ごとに確認）: ${item.name}`);
+        await logEvent(
+          'warn',
+          `転送量の上限に達したため、LinkexがURLを出しません。転送量が戻るまで待機します（5分ごとに確認）: ${item.name}`,
+        );
       }
       runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
       runtime.trafficLeft = null;
@@ -466,7 +503,13 @@ async function processItem(item: QueueItem): Promise<void> {
     }
     if (runtime.switching?.reason === 'traffic' && item.state === 'copying') {
       // 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある）
-      await updateItem(item.id, { state: 'pending', beforeIds: undefined, copyStartedAt: undefined, copiedAt: undefined, note: undefined });
+      await updateItem(item.id, {
+        state: 'pending',
+        beforeIds: undefined,
+        copyStartedAt: undefined,
+        copiedAt: undefined,
+        note: undefined,
+      });
       await logEvent(
         'warn',
         `アカウントを切り替える前に、保存したコピーが見つかりませんでした（前のアカウントに残る場合があります）: ${item.name} — ${errorText(e)}`,
@@ -498,9 +541,7 @@ async function fail(item: QueueItem, message: string): Promise<void> {
   const attempts = item.attempts + 1;
   // まだ自分のストレージにコピーが残っている場合は、消してからやり直す
   const keepForDelete =
-    Boolean(item.destFileId) &&
-    (item.state === 'copied' || item.state === 'deleting') &&
-    attempts < MAX_ATTEMPTS + 2;
+    Boolean(item.destFileId) && (item.state === 'copied' || item.state === 'deleting') && attempts < MAX_ATTEMPTS + 2;
   await updateItem(item.id, {
     attempts,
     error: message,
@@ -606,7 +647,10 @@ async function finishSwitch(sw: NonNullable<typeof runtime.switching>): Promise<
   runtime.budget = null;
   runtime.cleanedAt = 0;
   runtime.resumeHint = null;
-  await logEvent('info', `転送量が尽きたため、Linkexのアカウントを ${accountName(before, res.fromUid)} から ${accountName(after, sw.to)} に切り替えました`);
+  await logEvent(
+    'info',
+    `転送量が尽きたため、Linkexのアカウントを ${accountName(before, res.fromUid)} から ${accountName(after, sw.to)} に切り替えました`,
+  );
   knownUid = sw.to;
   accountLabel = after && after.accounts.length >= 2 ? accountName(after, sw.to) : null;
 }

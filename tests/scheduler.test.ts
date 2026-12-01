@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptHanded, findOwnCopy, handedToJd, pickLeftovers, pickStarts, requeueBeforeSwitch, resetAfterSwitch, setSharePriority, stateAfterDelete, type PickContext } from '../src/shared/scheduler.ts';
+import {
+  adoptHanded,
+  findOwnCopy,
+  handedToJd,
+  pickLeftovers,
+  pickStarts,
+  requeueBeforeSwitch,
+  resetAfterSwitch,
+  setSharePriority,
+  stateAfterDelete,
+  type PickContext,
+} from '../src/shared/scheduler.ts';
 import type { QueueItem } from '../src/shared/queue.ts';
 
 const GB = 1024 ** 3;
@@ -194,7 +205,10 @@ test('片付けの対象は、フォルダとキューの件のコピーを除�
     { id: 'c', type: 'file' },
   ];
   const got = pickLeftovers(files, new Set(['c']), (f) => f.type === 'folder');
-  assert.deepEqual(got.map((f) => f.id), ['a']);
+  assert.deepEqual(
+    got.map((f) => f.id),
+    ['a'],
+  );
 });
 
 test('渡し中のまま止まった件を拾い直す: 保存せずに取る件はダウンロード中へ', () => {
@@ -233,7 +247,10 @@ test('後から「先に落とす」を付けた共有ほど先になり、外�
   setSharePriority(items, 'c', false, 1);
   setSharePriority(items, 'b', false, 1);
   assert.deepEqual(pickStarts(items, ctx()), [items[0].id, items[1].id, items[2].id]);
-  assert.equal(items.some((i) => 'priority' in i), false);
+  assert.equal(
+    items.some((i) => 'priority' in i),
+    false,
+  );
 });
 
 test('終わった件には「先に落とす」を付けない', () => {
@@ -268,7 +285,9 @@ test('stateAfterDelete: それ以外は retry、試した回数が上限なら e
 });
 
 test('resetAfterSwitch: JD2に渡し済みならダウンロード中にし、前のアカウントのコピーの印を外す', () => {
-  const next = resetAfterSwitch(item({ state: 'deleting', jdId: 'j', destFileId: 'd', beforeIds: ['x'], requeueAfterDelete: true }));
+  const next = resetAfterSwitch(
+    item({ state: 'deleting', jdId: 'j', destFileId: 'd', beforeIds: ['x'], requeueAfterDelete: true }),
+  );
   assert.equal(next.state, 'downloading');
   assert.equal(next.destFileId, undefined);
   assert.equal('destFileId' in next, true);

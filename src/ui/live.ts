@@ -10,10 +10,7 @@ export interface LiveProgress {
  * JD2の今のダウンロード状況を定期的に取りに行く。
  * 画面が見えているときだけ動く。戻り値を呼ぶと止まる。
  */
-export function pollJd(
-  onData: (live: JdLive | null, error?: string) => void,
-  intervalMs = 1500,
-): () => void {
+export function pollJd(onData: (live: JdLive | null, error?: string) => void, intervalMs = 1500): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 

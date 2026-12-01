@@ -17,7 +17,8 @@ function watchChanges(): void {
   if (watching) return;
   watching = true;
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && SETTINGS_KEY in changes) cache = { value: normalizeSettings(changes[SETTINGS_KEY].newValue), at: Date.now() };
+    if (area === 'local' && SETTINGS_KEY in changes)
+      cache = { value: normalizeSettings(changes[SETTINGS_KEY].newValue), at: Date.now() };
   });
 }
 

@@ -1,6 +1,8 @@
 /** JD2 にずっとつながらない（呼び直しても切られる・応答が止まる） */
 export class Jd2ConnectionError extends Error {
-  constructor(message = 'JD2に接続できません。JD2が起動しているか、詳細設定の「Deprecated Api」がオンか、接続先の設定を確認してください') {
+  constructor(
+    message = 'JD2に接続できません。JD2が起動しているか、詳細設定の「Deprecated Api」がオンか、接続先の設定を確認してください',
+  ) {
     super(message);
   }
 }

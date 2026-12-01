@@ -34,7 +34,7 @@ export function createMenus(): void {
 
 export function setupMenuClicks(): void {
   chrome.contextMenus.onClicked.addListener((info) => {
-    const text = info.menuItemId === 'add-link' ? info.linkUrl ?? '' : info.selectionText ?? '';
+    const text = info.menuItemId === 'add-link' ? (info.linkUrl ?? '') : (info.selectionText ?? '');
     void addFromMenu(text);
   });
 }

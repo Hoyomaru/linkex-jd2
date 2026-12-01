@@ -1,6 +1,17 @@
 import { formatBytes, formatEta, formatSpeed, percent } from '../shared/format';
 import type { TrafficInfo } from '../shared/estimate';
-import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate, setMeter, speedText } from '../ui/summary';
+import {
+  bytesText,
+  countChips,
+  countText,
+  etaText,
+  leftText,
+  overviewOf,
+  percentHtml,
+  renderEstimate,
+  setMeter,
+  speedText,
+} from '../ui/summary';
 import { linkexPeek } from '../shared/linkex-api';
 import { send } from '../shared/messages';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
@@ -200,7 +211,9 @@ $('collect-cancel').addEventListener('click', () => {
   showResult('', '');
 });
 collectAdd.addEventListener('click', async () => {
-  const urls = collectBoxes().filter((b) => b.checked && !b.disabled).map((b) => b.value);
+  const urls = collectBoxes()
+    .filter((b) => b.checked && !b.disabled)
+    .map((b) => b.value);
   if (urls.length === 0) return;
   const left = await addUrls(urls.join('\n'), collectAdd, '選んだリンクを追加');
   if (left.length === 0) collectBox.hidden = true;
@@ -309,7 +322,6 @@ pollJd((live, error) => {
   $('jd-alert').textContent = live ? '' : (error ?? 'JD2 に接続できません');
   render();
 });
-
 
 (async () => {
   try {

@@ -4,15 +4,7 @@
  * このファイルは単体のスクリプトとしてビルドする（vite.content.config.ts）。
  */
 import { formatBytes } from '../shared/format';
-import {
-  ENGINE_KEY,
-  GROUP_OF,
-  HASHES_KEY,
-  QUEUE_KEY,
-  STATE_LABELS,
-  type EngineState,
-  type QueueItem,
-} from '../shared/queue';
+import { ENGINE_KEY, GROUP_OF, HASHES_KEY, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
 import { parseShareToken } from '../shared/share-url';
 import { laterCopies, matchesQuery } from '../shared/files';
 import { crumbPath } from '../shared/share-crumbs';
@@ -21,7 +13,6 @@ import { engineView } from '../ui/live';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
 import { send } from '../shared/messages';
 import { WALK_PROGRESS_KEY, type WalkedFile, type WalkProgress } from '../shared/walk';
-
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
 
@@ -400,9 +391,7 @@ function setupStatus(
       return;
     }
     const res = await send({ type: 'jd.active' });
-    live = new Map(
-      res.ok ? res.data.active.map((a) => [a.jdId, { completed: a.completedLength, speed: a.downloadSpeed }]) : [],
-    );
+    live = new Map(res.ok ? res.data.active.map((a) => [a.jdId, { completed: a.completedLength, speed: a.downloadSpeed }]) : []);
     renderProgress();
   }, 1500);
 
@@ -467,7 +456,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   const showShareSize = (files: WalkedFile[]) => {
     const bytes = files.reduce((sum, f) => sum + (f.size ?? 0), 0);
     const unknown = files.filter((f) => f.size == null).length;
-    q('.share-size').textContent = `${files.length.toLocaleString()}件・${formatBytes(bytes)}${unknown ? `（不明 ${unknown}件）` : ''}`;
+    q('.share-size').textContent =
+      `${files.length.toLocaleString()}件・${formatBytes(bytes)}${unknown ? `（不明 ${unknown}件）` : ''}`;
     q('.share').hidden = false;
   };
 
@@ -675,30 +665,30 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       // 何万件もあると、引数に広げて渡すだけで「Maximum call stack size exceeded」になるので、まとめてから入れる
       const fragment = document.createDocumentFragment();
       rows = walked.files.map((f) => {
-          const row = document.createElement('label');
-          row.className = 'item';
-          const box = document.createElement('input');
-          box.type = 'checkbox';
-          box.checked = true;
-          const name = document.createElement('div');
-          name.className = 'name';
-          name.textContent = f.name;
-          if (f.folders.length) {
-            const sub = document.createElement('div');
-            sub.className = 'sub';
-            sub.textContent = f.folders.join(' / ');
-            name.append(sub);
-          }
-          const tag = document.createElement('div');
-          tag.className = 'tag';
-          name.append(tag);
-          const size = document.createElement('span');
-          size.className = 'size';
-          size.textContent = formatBytes(f.size);
-          row.append(box, name, size);
-          fragment.append(row);
-          return { file: f, row, box, tag, tagKey: '' };
-        });
+        const row = document.createElement('label');
+        row.className = 'item';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = true;
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = f.name;
+        if (f.folders.length) {
+          const sub = document.createElement('div');
+          sub.className = 'sub';
+          sub.textContent = f.folders.join(' / ');
+          name.append(sub);
+        }
+        const tag = document.createElement('div');
+        tag.className = 'tag';
+        name.append(tag);
+        const size = document.createElement('span');
+        size.className = 'size';
+        size.textContent = formatBytes(f.size);
+        row.append(box, name, size);
+        fragment.append(row);
+        return { file: f, row, box, tag, tagKey: '' };
+      });
       list.replaceChildren(fragment);
       list.hidden = false;
       pickActions.hidden = false;
@@ -876,7 +866,10 @@ function readCrumbs(): string[] | null {
   for (const parent of parents) {
     const names = Array.from(parent.children)
       // 名前の段だけ（区切りの印・省略の印・幅を測るための見えない部品は除く）
-      .filter((el) => !el.classList.contains('icon-breadcrumb_slash') && !el.classList.contains('invisible') && el.childElementCount === 0)
+      .filter(
+        (el) =>
+          !el.classList.contains('icon-breadcrumb_slash') && !el.classList.contains('invisible') && el.childElementCount === 0,
+      )
       .map((el) => el.textContent ?? '');
     if (names.length > 0) lists.push(names);
   }

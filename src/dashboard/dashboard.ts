@@ -48,11 +48,7 @@ function action(button: HTMLButtonElement, fn: () => Promise<void>) {
   });
 }
 
-function makeButton(
-  text: string,
-  onClick: (button: HTMLButtonElement) => Promise<void>,
-  className = '',
-): HTMLButtonElement {
+function makeButton(text: string, onClick: (button: HTMLButtonElement) => Promise<void>, className = ''): HTMLButtonElement {
   const b = document.createElement('button');
   b.textContent = text;
   if (className) b.className = className;
@@ -151,8 +147,7 @@ action($('jd-test'), async () => {
     const j = res.data;
     const num = (n: number | null) => (n === null ? '?' : String(n));
     const perHost = j.perHostEnabled === false ? '制限なし' : num(j.perHost);
-    el.textContent =
-      `接続OK（JD2 ビルド ${j.version}）・JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
+    el.textContent = `接続OK（JD2 ビルド ${j.version}）・JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
     // Linkexのファイルはすべて同じCDNから来るので、同じホストからの数が1だと1件ずつしか落ちない
     if (j.perHostEnabled !== false && j.perHost === 1) {
       el.textContent += '。同じホストからの数が1なので、1件ずつ落とします（JD2の「設定 → 一般」で変えられます）';
@@ -210,7 +205,7 @@ async function loadSettingsIntoForm() {
 }
 form.addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  const v = (name: string) => (form.elements.namedItem(name) as HTMLInputElement);
+  const v = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
   const adjusted: string[] = [];
   const patch: Partial<Settings> = {
     jdUrl: v('jdUrl').value.trim(),
@@ -263,7 +258,9 @@ async function showShare(token: string, trail: { id?: string; name: string }[]) 
     if (isFolder(f)) {
       rows.push(fileRow(`📁 ${f.name}`, '', [makeButton('開く', () => showShare(token, [...trail, { id, name: f.name }]))]));
     } else {
-      rows.push(fileRow(f.name, formatBytes(f.size), [makeButton('自分のストレージに保存', () => copyOne(token, id, f.name), 'primary')]));
+      rows.push(
+        fileRow(f.name, formatBytes(f.size), [makeButton('自分のストレージに保存', () => copyOne(token, id, f.name), 'primary')]),
+      );
     }
   }
   fillTable('share-table', rows);
@@ -307,7 +304,13 @@ async function copyOne(token: string, fileId: string, name: string) {
 }
 
 // ---------- 2. 自分のファイル ----------
-interface IssuedUrl { fileId: string; name: string; url: string; issuedAt: number; result: string }
+interface IssuedUrl {
+  fileId: string;
+  name: string;
+  url: string;
+  issuedAt: number;
+  result: string;
+}
 const issuedUrls: IssuedUrl[] = [];
 
 async function loadMine() {
@@ -385,12 +388,16 @@ async function loadTrash() {
         await loadTrash();
         await loadMine();
       }),
-      makeButton('完全削除', async (button) => {
-        if (!secondPress(button, 'もう一度押すと完全削除')) return;
-        log(`完全削除: ${f.name}`, await linkexApi.deleteForever(id));
-        await loadTrash();
-        await refreshLinkex();
-      }, 'danger'),
+      makeButton(
+        '完全削除',
+        async (button) => {
+          if (!secondPress(button, 'もう一度押すと完全削除')) return;
+          log(`完全削除: ${f.name}`, await linkexApi.deleteForever(id));
+          await loadTrash();
+          await refreshLinkex();
+        },
+        'danger',
+      ),
     ]);
   });
   fillTable('trash-table', rows);
@@ -399,8 +406,7 @@ action($('trash-load'), loadTrash);
 
 // ---------- 起動時 ----------
 void loadSettingsIntoForm();
-const refreshQuietly = () =>
-  refreshLinkex().catch((e) => log(`Linkexの状態を取得できませんでした: ${(e as Error).message}`));
+const refreshQuietly = () => refreshLinkex().catch((e) => log(`Linkexの状態を取得できませんでした: ${(e as Error).message}`));
 void refreshQuietly();
 // 容量・転送量は1分ごとに取り直す（画面が見えているときだけ）
 setInterval(() => {
@@ -437,7 +443,11 @@ function renderHashHits() {
   shownHashes = hits.map((h) => h.hash);
   note.hidden = false;
   note.textContent =
-    total === 0 ? '当てはまる記録はありません' : total > hits.length ? `${total.toLocaleString()}件のうち新しい${hits.length}件を出しています` : `${total.toLocaleString()}件`;
+    total === 0
+      ? '当てはまる記録はありません'
+      : total > hits.length
+        ? `${total.toLocaleString()}件のうち新しい${hits.length}件を出しています`
+        : `${total.toLocaleString()}件`;
   removeShown.hidden = hits.length === 0;
   removeShown.textContent = `表示中の${hits.length}件を消す`;
   for (const hit of hits) {
