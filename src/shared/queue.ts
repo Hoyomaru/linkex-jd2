@@ -43,6 +43,8 @@ export interface QueueItem {
   priority?: number;
   state: ItemState;
   attempts: number;
+  /** この件が Linkex の一時的な失敗（5xx・時間切れなど）を続けている始まり。一段階進んだら消す */
+  transientSince?: number;
   /** 保存前にあった自分のファイルのID。自分が作ったコピーだけを消すために使う */
   beforeIds?: string[];
   copyStartedAt?: number;

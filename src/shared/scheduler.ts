@@ -214,3 +214,22 @@ export function copyFromOtherAccount(item: QueueItem, currentUid: string | null 
 export function canFindCopy(item: QueueItem): boolean {
   return Array.isArray(item.beforeIds);
 }
+
+/** ほかの呼び出しは通っているのに、1件だけ一時的な失敗（5xx・時間切れなど）が続いたら、件の失敗に数えるまでの時間 */
+export const ITEM_TRANSIENT_LIMIT_MS = 10 * 60_000;
+
+/**
+ * 件の一時的な失敗が続いているときの扱い。since はこの件が一時的な失敗を続けている始まり（初めてなら無し）、
+ * linkexOkAt は Linkex の呼び出しが最後に通った時刻。
+ * その後もほかの呼び出しが通っている（Linkex 全体は動いている）のに limitMs 以上続いたら giveUp
+ * （件の失敗として数え、再試行の上限でエラーにする）。全体が応えないときは、全体の一時停止に任せる
+ */
+export function itemTransientStep(
+  since: number | undefined,
+  now: number,
+  linkexOkAt: number,
+  limitMs = ITEM_TRANSIENT_LIMIT_MS,
+): { since: number; giveUp: boolean } {
+  const start = since ?? now;
+  return { since: start, giveUp: linkexOkAt > start && now - start >= limitMs };
+}
