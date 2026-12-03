@@ -172,6 +172,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
   - `account-maintenance.ts`：1時間ごとの見回り。今使っていないアカウントの期限を延ばし、尽きたアカウントの転送量を確かめます（ページの中の処理は `src/content/account-ops.ts`。トークンはページから出しません）
   - `jd2.ts`：JD2のローカルAPI
   - `origin-rule.ts`：JD2は Origin ヘッダーの付いたリクエストを断るので、この拡張機能からJD2へのリクエストだけ Origin を外します
+  - メッセージの受け付けは `src/shared/message-guard.ts` で確かめます。共有ページのパネル（Linkexのページの中で動く）からは、パネルが使う種類（追加・開始・一時停止・共有の読み取りなど）だけを受け、Linkexの呼び出しや設定の書き換えは受けません。裏のページ（`offscreen.html`）は Service Worker からの頼みだけを受けます。ページの通信部品を `import()` で取り出すときは、Linkexの出どころ（https の linkex.io・l2e.click）のスクリプトだけを使います。ログイン切れの判定にページから返すのは、ログイン情報の形と「空かどうか」だけです（値は返しません）
 - **専用ページ**（`dashboard.html`）とポップアップ（`popup.html`）
 - **共有ページのパネル**（`src/content/share-page.ts`）：Shadow DOM の中に描くので、Linkexの画面を崩しません
 

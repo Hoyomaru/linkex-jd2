@@ -52,9 +52,19 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         ...Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).map((s) => s.src),
         ...performance.getEntriesByType('resource').map((e) => e.name),
       ];
+      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
+      const fromLinkex = (u: string) => {
+        try {
+          const url = new URL(u);
+          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
+        } catch {
+          return false;
+        }
+      };
+      const linkexSources = sources.filter(fromLinkex);
       const src =
-        sources.find((s) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s)) ??
-        sources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
+        linkexSources.find((s) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s)) ??
+        linkexSources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
       if (!src) return { ok: false, error: 'index_not_found' };
       const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
       const client = Object.values(mod).find(
@@ -328,14 +338,23 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       void navigator.locks.request('linkex-jd2-keep-alive', () => new Promise<void>(() => undefined));
     }
     if (!w.__linkexJd2Client) {
+      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
+      const fromLinkex = (u: string) => {
+        try {
+          const url = new URL(u);
+          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
+        } catch {
+          return false;
+        }
+      };
       const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
       const fromScripts = Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
         .map((s) => s.src)
-        .find((src) => pattern.test(src));
+        .find((src) => fromLinkex(src) && pattern.test(src));
       const fromResources = performance
         .getEntriesByType('resource')
         .map((e) => e.name)
-        .find((name) => pattern.test(name));
+        .find((name) => fromLinkex(name) && pattern.test(name));
       const src = fromScripts ?? fromResources;
       if (!src) return { ok: false, error: 'index_not_found' };
 
@@ -363,13 +382,25 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
     return { ok: true, data: toPlain(res) };
   } catch (e: any) {
     // 失敗の理由がログイン切れかを見分けるため、ログイン情報の入れ物を拾う（判定は Service Worker 側）。
-    // トークンの中身は外に出さないよう、空でなければ "x" に伏せる
+    // 判定に要るのは「トークンが空でないか」だけなので、値はすべて伏せ、形（キーの並び）と空かどうかだけを返す
+    // （トークンの名前の付け方が変わっても、メールなどのプロフィールも、ページの外に出さない）
+    const scrub = (v: unknown, depth: number): unknown => {
+      if (typeof v === 'string') return v ? 'x' : '';
+      if (!v || typeof v !== 'object' || depth > 8) return null;
+      if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1));
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, depth + 1)]));
+    };
     const authEntries: [string, string][] = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i) ?? '';
         if (!/credential|user_cache/i.test(key)) continue;
-        const value = (localStorage.getItem(key) ?? '').replace(/("[A-Za-z]*[Tt]oken"\s*:\s*")[^"]+"/g, '$1x"');
+        let value = '';
+        try {
+          value = JSON.stringify(scrub(JSON.parse(localStorage.getItem(key) ?? ''), 0));
+        } catch {
+          // 読めない形は空にする（中身を出さない。判定では「分からない」になる）
+        }
         authEntries.push([key, value]);
       }
     } catch {

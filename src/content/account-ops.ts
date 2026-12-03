@@ -6,6 +6,8 @@
  * 埋め込みでしか使わない（固定タブには送らない）ので、ほかの関数を使ってよい。
  */
 
+import { isLinkexUrl } from '../shared/linkex-origin.ts';
+
 const KEY = 'linkex_user_cache_v1';
 
 /** ページの通信部品（get / post）。テストでは偽物を渡す */
@@ -131,11 +133,11 @@ export async function findDriveClient(): Promise<DriveClient | null> {
   const src =
     Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
       .map((s) => s.src)
-      .find((s) => pattern.test(s)) ??
+      .find((s) => isLinkexUrl(s) && pattern.test(s)) ??
     performance
       .getEntriesByType('resource')
       .map((e) => e.name)
-      .find((n) => pattern.test(n));
+      .find((n) => isLinkexUrl(n) && pattern.test(n));
   if (!src) return null;
   const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
   const client = Object.values(mod).find(

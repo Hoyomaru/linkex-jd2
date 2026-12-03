@@ -19,8 +19,16 @@ import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
 import { errorText } from '../shared/error-text';
+import { isCdnUrl, messageAllowed } from '../shared/message-guard';
+
+const self = { id: chrome.runtime.id, pageOrigin: chrome.runtime.getURL('') };
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
+  // 共有ページ（Linkex のページの中のコンテンツスクリプト）からは、パネルが使う種類だけ受ける（shared/message-guard.ts）
+  if (!messageAllowed(message?.type, sender, self)) {
+    sendResponse({ ok: false, error: '受け付けない頼みです' } satisfies Response);
+    return false;
+  }
   handle(message, sender.tab?.id)
     .then((data) => sendResponse({ ok: true, data } satisfies Response))
     .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
@@ -242,6 +250,8 @@ function removeItems(items: QueueItem[], ids: Set<string>): number {
 
 /** ダウンロードURLがまだ使えるかを、先頭1バイトだけ取得して確かめる */
 async function probeCdn(url: string): Promise<{ status: number; contentRange: string | null }> {
+  // Linkex の CDN だけに送る（JD2 のローカル API など、ほかの宛先には送らない）
+  if (!isCdnUrl(url)) throw new Error('LinkexのダウンロードURL（fastspeedcdn.com）ではないため、確かめません');
   const res = await fetch(url, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' });
   await res.body?.cancel().catch(() => undefined);
   return { status: res.status, contentRange: res.headers.get('content-range') };
