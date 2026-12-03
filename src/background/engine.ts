@@ -8,9 +8,11 @@ import { describeError, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
 import {
+  hasWaiting,
   IN_STORAGE_STATES,
   ITEM_TRANSIENT_LIMIT_MS,
   itemTransientStep,
+  mayFinish,
   pickLeftovers,
   pickStarts,
   requeueBeforeSwitch,
@@ -163,6 +165,8 @@ async function runLoop(): Promise<void> {
       runtime.downloadsRefreshedAt = Date.now();
       await refreshDownloads();
     }
+    // この時刻より後に全体の状態が書かれていたら（「開始」が押されたなど）、終わりにしない
+    const decidedAt = Date.now();
     const items = await readQueue();
     const downloading = items.filter((i) => i.state === 'downloading').length;
     const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state));
@@ -170,8 +174,8 @@ async function runLoop(): Promise<void> {
 
     if (workers.size === 0 && prep.length === 0 && waiting.length === 0 && downloading === 0) {
       runtime.openShares.clear();
-      await finish(items);
-      return;
+      if (await finish(items, decidedAt)) return;
+      continue;
     }
     if (settings.notifyEachShare) await noticeFinishedShares(items);
 
@@ -306,8 +310,26 @@ async function noticeFinishedShares(items: QueueItem[]): Promise<void> {
   }
 }
 
-async function finish(items: QueueItem[]): Promise<void> {
-  await writeEngine({ paused: true, status: 'finished', message: 'すべて終わりました' });
+/**
+ * 全部終わったことを書いて知らせる。終わりにしなかったら false（ループを続ける）。
+ * 終わりと決めた後に「開始」・一時停止された、または待ちの件が足された（追加・再試行）ときは終わりにしない
+ */
+async function finish(items: QueueItem[], decidedAt: number): Promise<boolean> {
+  let wrote = false;
+  await writeEngine({ paused: true, status: 'finished', message: 'すべて終わりました' }, (cur) => {
+    wrote = mayFinish(cur, decidedAt);
+    return wrote;
+  });
+  if (!wrote) return false;
+  // 終わりを書くまでに足された件は、ここで拾って動かし続ける
+  // （書いた後に足された件は、足した側が止まっているのを見て「開始」する）
+  if (hasWaiting(await readQueue())) {
+    await writeEngine(
+      { paused: false, status: 'running', message: '追加された件を続けます' },
+      (cur) => cur.paused && cur.status === 'finished',
+    );
+    return false;
+  }
   const frozen = takeFrozenReloads();
   await logEvent(
     'info',
@@ -320,6 +342,7 @@ async function finish(items: QueueItem[]): Promise<void> {
     errors ? `終わりました（失敗 ${errors}件）` : 'すべて終わりました',
     `完了 ${done}件${errors ? `・失敗 ${errors}件。専用ページで再試行できます` : ''}`,
   );
+  return true;
 }
 
 /**

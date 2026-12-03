@@ -233,3 +233,17 @@ export function itemTransientStep(
   const start = since ?? now;
   return { since: start, giveUp: linkexOkAt > start && now - start >= limitMs };
 }
+
+/**
+ * キューが終わったと決めた後、全体の状態に「終わり」を書いてよいか。
+ * 決めた時刻（decidedAt）より後に書かれていたら（「開始」が押された・一時停止されたなど）、書かない
+ * （書くと「開始」を上書きして止め、追加した件が待機中のまま残る）
+ */
+export function mayFinish(engine: { paused: boolean; updatedAt: number }, decidedAt: number): boolean {
+  return !engine.paused && engine.updatedAt < decidedAt;
+}
+
+/** 待ちの件（追加した・再試行にした件）があるか */
+export function hasWaiting(items: QueueItem[]): boolean {
+  return items.some((i) => WAITING_STATES.includes(i.state));
+}
