@@ -43,9 +43,16 @@ export interface QueueItem {
   priority?: number;
   state: ItemState;
   attempts: number;
+  /** この件が Linkex の一時的な失敗（5xx・時間切れなど）を続けている始まり。一段階進んだら消す */
+  transientSince?: number;
   /** 保存前にあった自分のファイルのID。自分が作ったコピーだけを消すために使う */
   beforeIds?: string[];
   copyStartedAt?: number;
+  /**
+   * 保存したときの Linkex のアカウント（分からなければ無し）。コピーと保存前の一覧はこのアカウントのもので、
+   * 別のアカウントの一覧から探したり消したりすると、利用者の同じ名前のファイルを取り違える
+   */
+  copyUid?: string;
   /** Linkex側の保存が終わった時刻（ここから一定時間コピーが見つからなければ保存し直す） */
   copiedAt?: number;
   /** 自分のストレージに作られたコピーのID */

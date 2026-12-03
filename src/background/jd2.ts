@@ -1,5 +1,6 @@
 import { sleep } from '../shared/async';
-import { directHttpLink, findHandedLink } from '../shared/jd2-status';
+import { joinSaveDir } from '../shared/files';
+import { directHttpLink, findHandedLink, grabbedWithUrl } from '../shared/jd2-status';
 import type { JdInfo } from '../shared/messages';
 import { Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
 import { checkJdUrl } from '../shared/jd-url';
@@ -52,12 +53,13 @@ export async function pingJd(): Promise<void> {
 const GENERAL = 'org.jdownloader.settings.GeneralSettings';
 
 /** JD2の既定の保存先フォルダ。1件ごとに聞かないよう、しばらく覚えておく */
-let folderCache: { jdUrl: string; folder: string; at: number } | null = null;
+let folderCache: { jdUrl: string; folder: string | null; at: number } | null = null;
 const FOLDER_CACHE_MS = 60_000;
-async function defaultFolder(): Promise<string> {
+async function defaultFolder(): Promise<string | null> {
   const { jdUrl } = await loadSettings();
   if (folderCache && folderCache.jdUrl === jdUrl && Date.now() - folderCache.at < FOLDER_CACHE_MS) return folderCache.folder;
-  const folder = await jd<string>('config/get', GENERAL, null, 'DefaultDownloadFolder');
+  // JD2 が値を返さないこともある（null）。そのときは JD2 の既定に任せる
+  const folder = await jd<string | null>('config/get', GENERAL, null, 'DefaultDownloadFolder');
   folderCache = { jdUrl, folder, at: Date.now() };
   return folder;
 }
@@ -86,7 +88,7 @@ const CRAWL_TIMEOUT_MS = 60_000;
  */
 export async function addDownload(url: string, opts: { dir?: string; out?: string } = {}): Promise<string> {
   const { downloadDir, forceStart } = await loadSettings();
-  const folder = joinDir(downloadDir || (await defaultFolder()), opts.dir ?? '');
+  const folder = joinSaveDir(downloadDir || (await defaultFolder()), opts.dir ?? '');
   let job: { id: number } | undefined;
   try {
     job = await jd<{ id: number }>('linkgrabberv2/addLinks', {
@@ -150,9 +152,8 @@ export async function findHanded(url: string): Promise<string | null> {
 
 /** リンクグラバーにある、この URL のリンク */
 async function grabbedByUrl(url: string): Promise<{ uuid: number }[]> {
-  const plain = url.replace(/^directhttp:\/\//i, '');
   const links = await jd<{ uuid: number; url?: string }[]>('linkgrabberv2/queryLinks', { url: true, maxResults: -1, startAt: 0 });
-  return links.filter((l) => l.url === plain);
+  return grabbedWithUrl(links, url);
 }
 
 /** ジョブが終わってから、同じ URL のリンクが出てくるのを待つ時間 */
@@ -289,10 +290,4 @@ export async function nudgeLinks(ids: string[], force: boolean): Promise<void> {
 /** JD2全体のダウンロード速度（バイト/秒） */
 export async function totalSpeed({ quick = false } = {}): Promise<number> {
   return jdWith<number>(quick ? QUICK : {}, 'downloadcontroller/getSpeedInBps');
-}
-
-function joinDir(base: string, rel: string): string {
-  const parts = [base, rel].map((p) => p.replace(/[\\/]+$/, '')).filter(Boolean);
-  if (parts.length === 0) return '';
-  return parts.join('\\').replace(/\//g, '\\');
 }
