@@ -180,3 +180,66 @@ test('再試行すると、外す途中の印も外す', () => {
   assert.equal('removeAfterDelete' in (p ?? {}), true);
   assert.equal(p?.removeAfterDelete, undefined);
 });
+
+// ---------- 段階の失敗の振り分け ----------
+
+test('失敗の種類ごとに扱いを決める', async () => {
+  const { classifyFailure } = await import('../src/shared/item-transitions.ts');
+  const pending = item({ state: 'pending' });
+  assert.equal(classifyFailure('diskFull', pending, false).kind, 'diskFull');
+  assert.equal(classifyFailure('jdDown', pending, false).kind, 'jdDown');
+  assert.equal(classifyFailure('transient', pending, false).kind, 'transient');
+  assert.equal(classifyFailure('trafficLimit', pending, false).kind, 'trafficLimit');
+  assert.equal(classifyFailure('stop', pending, false).kind, 'stop');
+  assert.equal(classifyFailure('other', pending, false).kind, 'fail');
+});
+
+test('転送量で切り替える準備中に、保存した件のコピーが見つからなかったら、失敗に数えず新しいアカウントで取り直す', async () => {
+  const { classifyFailure, requeueForSwitchPatch } = await import('../src/shared/item-transitions.ts');
+  assert.equal(classifyFailure('other', item({ state: 'copying' }), true).kind, 'requeueForSwitch');
+  // 切り替えの準備中でなければ、ふつうの失敗
+  assert.equal(classifyFailure('other', item({ state: 'copying' }), false).kind, 'fail');
+  // 保存中でない件は、ふつうの失敗
+  assert.equal(classifyFailure('other', item({ state: 'copied' }), true).kind, 'fail');
+  // 種類の分かる失敗は、切り替えの準備中でもそれぞれの扱い
+  assert.equal(classifyFailure('stop', item({ state: 'copying' }), true).kind, 'stop');
+  assert.deepEqual(requeueForSwitchPatch(), {
+    state: 'pending',
+    beforeIds: undefined,
+    copyStartedAt: undefined,
+    copiedAt: undefined,
+    note: undefined,
+  });
+});
+
+test('一時的な失敗: 初めてなら全体の不調の始まりを覚えて待つ', async () => {
+  const { transientOutcome } = await import('../src/shared/item-transitions.ts');
+  const o = transientOutcome({ now: 1_000, linkexOkAt: 0, downSince: 0, downLimitMs: 600_000 });
+  assert.deepEqual(o, { kind: 'wait', since: 1_000, downSince: 1_000, startedDown: true });
+});
+
+test('一時的な失敗: Linkex 全体が応えないまま上限を過ぎたら、全体を止める', async () => {
+  const { transientOutcome } = await import('../src/shared/item-transitions.ts');
+  const o = transientOutcome({ itemSince: 1_000, now: 700_000, linkexOkAt: 0, downSince: 1_000, downLimitMs: 600_000 });
+  assert.equal(o.kind, 'stopAll');
+});
+
+test('一時的な失敗: 途中でほかの呼び出しが通っていたら、不調の始まりを数え直す', async () => {
+  const { transientOutcome } = await import('../src/shared/item-transitions.ts');
+  // この件の失敗は通った後に始まったので、件の失敗にはまだ数えない
+  const o = transientOutcome({ itemSince: 650_000, now: 700_000, linkexOkAt: 500_000, downSince: 1_000, downLimitMs: 600_000 });
+  assert.deepEqual(o, { kind: 'wait', since: 650_000, downSince: 700_000, startedDown: true });
+});
+
+test('一時的な失敗: ほかは通っているのにこの件だけ長く続いたら、件の失敗として数える', async () => {
+  const { transientOutcome } = await import('../src/shared/item-transitions.ts');
+  const o = transientOutcome({
+    itemSince: 1_000,
+    now: 1_000 + 600_000,
+    linkexOkAt: 2_000,
+    downSince: 3_000,
+    downLimitMs: 600_000,
+    itemLimitMs: 600_000,
+  });
+  assert.equal(o.kind, 'giveUp');
+});

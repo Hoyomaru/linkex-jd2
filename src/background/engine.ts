@@ -11,14 +11,19 @@ import {
   hasWaiting,
   IN_STORAGE_STATES,
   ITEM_TRANSIENT_LIMIT_MS,
-  itemTransientStep,
   mayFinish,
   pickLeftovers,
   pickStarts,
   requeueBeforeSwitch,
   resetAfterSwitch,
 } from '../shared/scheduler';
-import { failOutcome } from '../shared/item-transitions';
+import {
+  classifyFailure,
+  failOutcome,
+  type FailureKind,
+  requeueForSwitchPatch,
+  transientOutcome,
+} from '../shared/item-transitions';
 import { loadSettings } from './settings-store';
 import {
   api,
@@ -458,99 +463,120 @@ async function processItem(item: QueueItem): Promise<void> {
     // 一段階進めたので、この件の一時的な失敗の続きは忘れる
     if (item.transientSince) await updateItem(item.id, { transientSince: undefined });
   } catch (e) {
-    if (e instanceof LinkexError && e.code === DISK_SPACE_FULL) {
-      // 容量の確認は毎回はせず、足りないと言われたときだけ行う。
-      // 容量の上限そのものより大きいファイルは、待っても保存できないので失敗にする
-      if (await largerThanStorage(item)) {
-        await updateItem(item.id, {
-          state: 'error',
-          error: `ファイルが容量の上限より大きいため保存できません（${formatBytes(item.size)}）`,
-        });
-        await logEvent('error', `容量の上限より大きいため保存できません: ${item.name}`);
-        return;
-      }
-      // しばらく新しい件を始めず、空き容量を調べ直してから続ける
-      await updateItem(item.id, { state: 'pending', note: '容量の空き待ち' });
-      await logEvent('warn', `容量が足りないため待機: ${item.name}`);
-      runtime.capacityWaitUntil = Date.now() + CAPACITY_WAIT_MS;
-      runtime.budget = null;
-      runtime.cleanedAt = 0;
-      return;
+    const action = classifyFailure(failureKind(e), item, runtime.switching?.reason === 'traffic');
+    switch (action.kind) {
+      case 'diskFull':
+        return onDiskFull(item);
+      case 'jdDown':
+        return onJdDown(item, e as Jd2ConnectionError);
+      case 'transient':
+        return onTransient(item, e);
+      case 'trafficLimit':
+        return onTrafficLimit(item);
+      case 'stop':
+        // ログイン切れやJD2側の問題は件ごとの失敗に数えず、全体を止めて知らせる
+        return stopWithNotice(errorText(e));
+      case 'requeueForSwitch':
+        return requeueForSwitch(item, e);
+      case 'fail':
+        return fail(item, errorText(e));
     }
-    if (e instanceof Jd2ConnectionError) {
-      // しばらくは件をそのままにして待つ（長く続いたら全体を止めて知らせる）
-      if (await noteJdDown(e)) return;
-      await updateItem(item.id, { note: 'JD2の応答待ち' });
-      await sleep(JD_RETRY_MS);
+  }
+}
+
+/** 段階の失敗を、扱いを決めるための種類にする（決まりは shared/item-transitions.ts の classifyFailure） */
+function failureKind(e: unknown): FailureKind {
+  if (e instanceof LinkexError && e.code === DISK_SPACE_FULL) return 'diskFull';
+  if (e instanceof Jd2ConnectionError) return 'jdDown';
+  if (e instanceof LinkexTransientError) return 'transient';
+  if (e instanceof LinkexTrafficLimitError) return 'trafficLimit';
+  if (e instanceof LinkexLoginError || isJdAuthFailure(e)) return 'stop';
+  return 'other';
+}
+
+/**
+ * Linkex の容量が足りないと言われた。容量の確認は毎回はせず、足りないと言われたときだけ行う。
+ * 容量の上限そのものより大きいファイルは、待っても保存できないので失敗にする
+ */
+async function onDiskFull(item: QueueItem): Promise<void> {
+  if (await largerThanStorage(item)) {
+    await updateItem(item.id, {
+      state: 'error',
+      error: `ファイルが容量の上限より大きいため保存できません（${formatBytes(item.size)}）`,
+    });
+    await logEvent('error', `容量の上限より大きいため保存できません: ${item.name}`);
+    return;
+  }
+  // しばらく新しい件を始めず、空き容量を調べ直してから続ける
+  await updateItem(item.id, { state: 'pending', note: '容量の空き待ち' });
+  await logEvent('warn', `容量が足りないため待機: ${item.name}`);
+  runtime.capacityWaitUntil = Date.now() + CAPACITY_WAIT_MS;
+  runtime.budget = null;
+  runtime.cleanedAt = 0;
+}
+
+/** JD2 につながらない。しばらくは件をそのままにして待つ（長く続いたら全体を止めて知らせる） */
+async function onJdDown(item: QueueItem, e: Jd2ConnectionError): Promise<void> {
+  if (await noteJdDown(e)) return;
+  await updateItem(item.id, { note: 'JD2の応答待ち' });
+  await sleep(JD_RETRY_MS);
+}
+
+/** Linkex が一時的に応えない。決まりは shared/item-transitions.ts の transientOutcome */
+async function onTransient(item: QueueItem, e: unknown): Promise<void> {
+  const outcome = transientOutcome({
+    itemSince: item.transientSince,
+    now: Date.now(),
+    linkexOkAt: linkexOkAt(),
+    downSince: runtime.linkexDownSince,
+    downLimitMs: LINKEX_DOWN_LIMIT_MS,
+  });
+  switch (outcome.kind) {
+    case 'giveUp':
+      await updateItem(item.id, { transientSince: undefined });
+      await fail(item, `${errorText(e)}（この件だけ${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
       return;
-    }
-    if (e instanceof LinkexTransientError) {
-      // ほかの呼び出しは通っているのに、この件だけ一時的な失敗が続いている（特定のファイルだけ 5xx を返し続けるなど）。
-      // 全体の打ち切りの起点はほかの件の成功で戻るので、件の失敗として数える（数えないと、いつまでも終わらない）
-      const transient = itemTransientStep(item.transientSince, Date.now(), linkexOkAt());
-      if (transient.giveUp) {
-        await updateItem(item.id, { transientSince: undefined });
-        await fail(item, `${errorText(e)}（この件だけ${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
-        return;
-      }
-      // ネットが切れた・Linkexが一時的に不調なときは、件ごとの失敗に数えずに待つ。
-      // 長く続いたら全体を止めて知らせる
-      if (!runtime.linkexDownSince || linkexOkAt() > runtime.linkexDownSince) {
-        runtime.linkexDownSince = Date.now();
-        await logEvent('warn', `${errorText(e)}（しばらく待って続けます）`);
-      }
-      if (Date.now() - runtime.linkexDownSince >= LINKEX_DOWN_LIMIT_MS) {
-        runtime.linkexDownSince = 0;
-        await stopWithNotice(
-          `Linkexが${LINKEX_DOWN_LIMIT_MS / 60_000}分以上応答しません。ネットの接続を確かめてから「開始」を押してください`,
-        );
-        return;
-      }
-      await updateItem(item.id, { note: 'Linkexの応答待ち', transientSince: transient.since });
-      await sleep(LINKEX_RETRY_MS);
-      return;
-    }
-    if (e instanceof LinkexTrafficLimitError) {
-      // 別のアカウントに切り替えられるなら、切り替えの準備に入る（この件は次の周回で片付けるか、新しいアカウントで取る）
-      if (await onTrafficExhausted()) {
-        await updateItem(item.id, { note: 'アカウントの切り替え待ち' });
-        return;
-      }
-      // 件ごとの失敗には数えず、新しい件を始めずに待つ（保存済みのコピーは消さずに置いておく）。
-      // 待っている間に、ほかの件が同じ理由で断られてもログは1回だけ
-      if (Date.now() >= runtime.trafficWaitUntil) {
-        await logEvent(
-          'warn',
-          `転送量の上限に達したため、LinkexがURLを出しません。転送量が戻るまで待機します（5分ごとに確認）: ${item.name}`,
-        );
-      }
-      runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
-      runtime.trafficLeft = null;
-      await updateItem(item.id, { note: TRAFFIC_ITEM_NOTE });
-      return;
-    }
-    if (e instanceof LinkexLoginError || isJdAuthFailure(e)) {
-      // ログイン切れやJD2側の問題は件ごとの失敗に数えず、全体を止めて知らせる
-      await stopWithNotice(errorText(e));
-      return;
-    }
-    if (runtime.switching?.reason === 'traffic' && item.state === 'copying') {
-      // 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある）
-      await updateItem(item.id, {
-        state: 'pending',
-        beforeIds: undefined,
-        copyStartedAt: undefined,
-        copiedAt: undefined,
-        note: undefined,
-      });
-      await logEvent(
-        'warn',
-        `アカウントを切り替える前に、保存したコピーが見つかりませんでした（前のアカウントに残る場合があります）: ${item.name} — ${errorText(e)}`,
+    case 'stopAll':
+      runtime.linkexDownSince = 0;
+      await stopWithNotice(
+        `Linkexが${LINKEX_DOWN_LIMIT_MS / 60_000}分以上応答しません。ネットの接続を確かめてから「開始」を押してください`,
       );
       return;
-    }
-    await fail(item, errorText(e));
+    case 'wait':
+      runtime.linkexDownSince = outcome.downSince;
+      if (outcome.startedDown) await logEvent('warn', `${errorText(e)}（しばらく待って続けます）`);
+      await updateItem(item.id, { note: 'Linkexの応答待ち', transientSince: outcome.since });
+      await sleep(LINKEX_RETRY_MS);
   }
+}
+
+/** 転送量の上限で URL が出ない */
+async function onTrafficLimit(item: QueueItem): Promise<void> {
+  // 別のアカウントに切り替えられるなら、切り替えの準備に入る（この件は次の周回で片付けるか、新しいアカウントで取る）
+  if (await onTrafficExhausted()) {
+    await updateItem(item.id, { note: 'アカウントの切り替え待ち' });
+    return;
+  }
+  // 件ごとの失敗には数えず、新しい件を始めずに待つ（保存済みのコピーは消さずに置いておく）。
+  // 待っている間に、ほかの件が同じ理由で断られてもログは1回だけ
+  if (Date.now() >= runtime.trafficWaitUntil) {
+    await logEvent(
+      'warn',
+      `転送量の上限に達したため、LinkexがURLを出しません。転送量が戻るまで待機します（5分ごとに確認）: ${item.name}`,
+    );
+  }
+  runtime.trafficWaitUntil = Date.now() + TRAFFIC_RECHECK_MS;
+  runtime.trafficLeft = null;
+  await updateItem(item.id, { note: TRAFFIC_ITEM_NOTE });
+}
+
+/** 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある） */
+async function requeueForSwitch(item: QueueItem, e: unknown): Promise<void> {
+  await updateItem(item.id, requeueForSwitchPatch());
+  await logEvent(
+    'warn',
+    `アカウントを切り替える前に、保存したコピーが見つかりませんでした（前のアカウントに残る場合があります）: ${item.name} — ${errorText(e)}`,
+  );
 }
 
 /** ファイルが容量の上限そのものより大きいか（確認できなければ false） */

@@ -4,7 +4,7 @@
  * 実際に書くのは background（engine.ts・index.ts）。
  */
 import type { QueueItem } from './queue';
-import { canFindCopy, IN_STORAGE_STATES } from './scheduler.ts';
+import { canFindCopy, IN_STORAGE_STATES, ITEM_TRANSIENT_LIMIT_MS, itemTransientStep } from './scheduler.ts';
 
 /** 失敗した件のコピーを消すときのメモ */
 export const FAILED_COPY_NOTE = '失敗したコピーを削除します';
@@ -160,4 +160,71 @@ export function removePlan(items: QueueItem[], ids: Set<string>): RemovePlan {
     plan.remove.push(item.id);
   }
   return plan;
+}
+
+/**
+ * 段階を進めていて起きた失敗の種類（background がエラーの型から決める）。
+ * - diskFull: Linkex の容量が足りない / jdDown: JD2 にずっとつながらない
+ * - transient: Linkex が一時的に応えない（ネット・速度制限・5xx・時間切れ）/ trafficLimit: 転送量の上限で URL が出ない
+ * - stop: 件ごとの失敗ではなく全体を止めて知らせるもの（Linkex のログイン切れ・JD2 に断られた）
+ * - other: それ以外（件ごとの失敗）
+ */
+export type FailureKind = 'diskFull' | 'jdDown' | 'transient' | 'trafficLimit' | 'stop' | 'other';
+
+export type FailureAction =
+  | { kind: Exclude<FailureKind, 'other'> }
+  /** 切り替えの準備中にコピーが見つからなかった。失敗に数えず、新しいアカウントで取り直す */
+  | { kind: 'requeueForSwitch' }
+  /** 件ごとの失敗として数える（failOutcome） */
+  | { kind: 'fail' };
+
+/** 失敗をどう扱うかを決める。種類の分かる失敗はそれぞれの扱い、分からない失敗は件ごとの失敗 */
+export function classifyFailure(kind: FailureKind, item: Pick<QueueItem, 'state'>, switchingForTraffic: boolean): FailureAction {
+  if (kind !== 'other') return { kind };
+  // 転送量で切り替える前に、保存したコピーが見つからなかった（前のアカウントにコピーが残ることがある）
+  if (switchingForTraffic && item.state === 'copying') return { kind: 'requeueForSwitch' };
+  return { kind: 'fail' };
+}
+
+/** 切り替えの準備中にコピーが見つからなかった件を、待機中に戻す書き換え（試した回数は変えない） */
+export function requeueForSwitchPatch(): Partial<QueueItem> {
+  return { state: 'pending', beforeIds: undefined, copyStartedAt: undefined, copiedAt: undefined, note: undefined };
+}
+
+export interface TransientInput {
+  /** この件が一時的な失敗を続けている始まり（初めてなら無し） */
+  itemSince?: number;
+  now: number;
+  /** Linkex の呼び出しが最後に通った時刻 */
+  linkexOkAt: number;
+  /** Linkex 全体が応えなくなった時刻（応えていれば 0） */
+  downSince: number;
+  /** Linkex 全体がこの時間応えないままなら、全体を止める */
+  downLimitMs: number;
+  /** ほかは通っているのに、この件だけこの時間続いたら件の失敗に数える */
+  itemLimitMs?: number;
+}
+
+export type TransientOutcome =
+  /** この件だけ失敗が続いている。件の失敗として数える */
+  | { kind: 'giveUp' }
+  /** Linkex 全体が長く応えない。全体を止めて知らせる（不調の始まりは 0 に戻す） */
+  | { kind: 'stopAll' }
+  /** 件ごとの失敗に数えずに待つ。since は件の失敗の始まり、downSince は全体の不調の始まり（startedDown なら今始まった） */
+  | { kind: 'wait'; since: number; downSince: number; startedDown: boolean };
+
+/**
+ * Linkex が一時的に応えなかったときの扱い。ネットが切れた・Linkex が不調なときは件ごとの失敗に数えずに待ち、
+ * 長く続いたら全体を止める。ほかの呼び出しは通っているのにこの件だけ続く（特定のファイルだけ 5xx など）なら、
+ * 件の失敗として数える（数えないと、いつまでも終わらない）
+ */
+export function transientOutcome(input: TransientInput): TransientOutcome {
+  const { now, linkexOkAt } = input;
+  const step = itemTransientStep(input.itemSince, now, linkexOkAt, input.itemLimitMs ?? ITEM_TRANSIENT_LIMIT_MS);
+  if (step.giveUp) return { kind: 'giveUp' };
+  // 全体の不調の始まり。前に通った後で失敗したなら、ここから数え直す
+  const startedDown = !input.downSince || linkexOkAt > input.downSince;
+  const downSince = startedDown ? now : input.downSince;
+  if (now - downSince >= input.downLimitMs) return { kind: 'stopAll' };
+  return { kind: 'wait', since: step.since, downSince, startedDown };
 }
