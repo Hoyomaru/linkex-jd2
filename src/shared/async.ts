@@ -13,3 +13,31 @@ export function createSerial(): <T>(fn: () => Promise<T>) => Promise<T> {
     return next;
   };
 }
+
+/**
+ * 同じ鍵の呼び出しを ttlMs のあいだ1つにまとめ、結果を使い回す。
+ * 失敗（例外、または isFailure が真の結果）は覚えない。覚えると、ログインし直すなど直した後も同じ失敗を返し続ける
+ */
+export function createResultCache<K, V>(ttlMs: number, isFailure: (value: V) => boolean, now: () => number = Date.now) {
+  const entries = new Map<K, { at: number; promise: Promise<V> }>();
+  const forget = (key: K, promise: Promise<V>) => {
+    if (entries.get(key)?.promise === promise) entries.delete(key);
+  };
+  return {
+    get(key: K, fresh: boolean, make: () => Promise<V>): Promise<V> {
+      const t = now();
+      for (const [k, entry] of entries) if (t - entry.at >= ttlMs) entries.delete(k);
+      const cached = entries.get(key);
+      if (cached && !fresh) return cached.promise;
+      const promise = make();
+      entries.set(key, { at: t, promise });
+      promise.then(
+        (value) => {
+          if (isFailure(value)) forget(key, promise);
+        },
+        () => forget(key, promise),
+      );
+      return promise;
+    },
+  };
+}
