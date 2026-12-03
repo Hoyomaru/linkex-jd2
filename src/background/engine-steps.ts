@@ -8,10 +8,20 @@ import { contentHash, formatBytes, savePathKey, unwrapFile, withNumber } from '.
 import { hasKnownExtension, nameWithDetectedType, SNIFF_BYTES } from '../shared/media-type';
 import { cdnObjectSize } from '../shared/jd2-status';
 import type { QueueItem } from '../shared/queue';
-import { adoptHanded, DUPLICATE_NOTE, findOwnCopy, handedToJd, stateAfterDelete } from '../shared/scheduler';
+import {
+  adoptHanded,
+  canFindCopy,
+  copyFromOtherAccount,
+  DUPLICATE_NOTE,
+  findOwnCopy,
+  handedToJd,
+  resetAfterSwitch,
+  sameStage,
+  stateAfterDelete,
+} from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import { api, collectPages, DISK_SPACE_FULL, LinkexError, LinkexTrafficLimitError } from './api';
-import { noteUrlIssued } from './linkex-accounts';
+import { noteUrlIssued, readAccounts } from './linkex-accounts';
 import { errorText, IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
 import { addDownload, findHanded } from './jd2';
 import { isDownloaded, logEvent, mutateQueue, readQueue, updateItem } from './store';
@@ -83,6 +93,44 @@ function listRoot(notBefore: number): RootListing {
 const findListedAt = new Map<string, number>();
 
 /**
+ * 件が snapshot と同じ段階のままなら patch を書いて true。ほかの処理（切り替えの片付け・キューから外す）で
+ * 書き換えられていたら書かずに false（古い件の続きとして書くと、片付けた結果を上書きしてしまう）
+ */
+function updateIfSameStage(snapshot: QueueItem, patch: Partial<QueueItem>): Promise<boolean> {
+  return mutateQueue((items) => {
+    const current = items.find((i) => i.id === snapshot.id);
+    if (!current || !sameStage(snapshot, current)) return false;
+    Object.assign(current, patch, { updatedAt: Date.now() });
+    return true;
+  });
+}
+
+/** 今の Linkex のアカウント（タブは開かない。分からなければ null） */
+async function currentUid(): Promise<string | null> {
+  try {
+    return (await readAccounts({ noNewTab: true }))?.currentUid ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 保存したときからアカウントが変わっていれば（Service Worker が止まっている間に Web版で切り替えられた、など）、
+ * 前のアカウントのコピーの印を外して true。今のアカウントの一覧から探したり消したりすると、
+ * 利用者の同じ名前のファイルをコピーと取り違えて消しかねない
+ */
+async function releasedForOtherAccount(item: QueueItem): Promise<boolean> {
+  if (!copyFromOtherAccount(item, await currentUid())) return false;
+  if (await updateIfSameStage(item, resetAfterSwitch(item))) {
+    await logEvent(
+      'warn',
+      `保存したときと Linkex のアカウントが変わっているため、前のアカウントのコピーは探さず・消さずに残します: ${item.name}`,
+    );
+  }
+  return true;
+}
+
+/**
  * 自分のストレージに保存せず、共有から直接ダウンロードURLを発行してJD2へ渡す。
  * 直接は取れないと分かったら false を返す（呼び出し元が保存してから取る）
  */
@@ -134,6 +182,7 @@ async function sendDirect(item: QueueItem): Promise<boolean> {
   // URLを発行しているあいだにキューから外された件は、JD2に渡さない（渡すと見届けない件になる）
   if (!(await stillQueued(item.id))) return true;
   const jdId = await handToJd(item, { url, hash, fileSize }, t);
+  if (jdId === null) return true;
   await updateItem(item.id, {
     state: 'downloading',
     hash,
@@ -208,11 +257,16 @@ async function stillQueued(id: string): Promise<boolean> {
  * JD2 に渡し、JD2 の一覧でのリンクのIDを返す（再試行のときも同じ保存先・同じ名前なので、続きから取る）。
  * 渡す前に「渡し中」の印を書いておき、呼び出し元が jdId を書くときに外す。
  * 渡し終えてから jdId を書くまでに止まったり、一覧へ移す返事が切れたりしても、次に進めるとき resolveHanding が拾い直す。
- * 渡せなかった（例外）ときも印は残し、次に進めるとき JD2 に入っていないことを確かめてから渡し直す
+ * 渡せなかった（例外）ときも印は残し、次に進めるとき JD2 に入っていないことを確かめてから渡し直す。
+ * 渡す前に件が外された・書き換えられていたら、渡さずに null
  */
-async function handToJd(item: QueueItem, handing: NonNullable<QueueItem['handing']>, since: number): Promise<string> {
+async function handToJd(item: QueueItem, handing: NonNullable<QueueItem['handing']>, since: number): Promise<string | null> {
   const outName = await withExtension(item, handing.url);
-  await updateItem(item.id, { handing });
+  // 名前を調べているあいだ（最長10秒）にキューから外された・切り替えで戻された件は、JD2に渡さない（渡すと見届けない件になる）
+  if (!(await updateIfSameStage(item, { handing }))) {
+    await logEvent('info', `渡す前に件が外された・書き換えられたため、JD2には渡しません: ${item.name}`);
+    return null;
+  }
   const jdId = await addDownload(handing.url, { dir: item.relDir, out: outName });
   lap(item.id, 'JD2へ', since);
   runtime.jdDownSince = 0;
@@ -313,6 +367,8 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   let t = Date.now();
   // 保存（file/copy）を頼む前に取り終えた一覧なら、保存前の一覧として使える。
   // 取り始めがほんの少し前の、ほかの件の一覧も使う（同じ名前の件は同時に保存しないので取り違えない）
+  // 保存前の一覧とコピーがどのアカウントのものかを覚えておく（一覧を取る前に読む）
+  const uid = await currentUid();
   const before = await listRoot(Date.now() - BEFORE_LIST_REUSE_MS).files;
   t = lap(item.id, `保存前の一覧(${before.size}件)`, t);
   // 一覧を取っているあいだにキューから外された件は、保存しない（保存すると持ち主のないコピーが残る）。
@@ -321,6 +377,7 @@ export async function stepCopy(item: QueueItem): Promise<void> {
     state: 'copying',
     beforeIds: [...before.keys()],
     copyStartedAt: Date.now(),
+    copyUid: uid ?? undefined,
     copiedAt: undefined,
     destFileId: undefined,
     jdId: undefined,
@@ -337,7 +394,12 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   const doneAlready = String(res?.task?.status ?? res?.status ?? '').toLowerCase() === 'success';
   if (taskId && !doneAlready) await waitTask(String(taskId));
   lap(item.id, '保存', t);
-  await updateItem(item.id, { copiedAt: Date.now() });
+  // 保存を待っているあいだ（最長5分）に、アカウントの切り替えの片付けで待機中に戻された件は、続けない
+  // （保存前の一覧が消えているので、続けると今のアカウントのファイルをコピーと取り違える）
+  if (!(await updateIfSameStage(started, { copiedAt: Date.now() }))) {
+    await logEvent('warn', `保存を待っているあいだに件が片付けられたため、この保存の続きはしません: ${item.name}`);
+    return;
+  }
 
   const fresh = (await readQueue()).find((i) => i.id === item.id);
   if (fresh) await stepFindCopy(fresh);
@@ -368,6 +430,10 @@ async function waitTask(taskId: string): Promise<void> {
  * 合うものがなくても同じ名前の新しいファイルが1つだけならそれを使う。
  */
 export async function stepFindCopy(item: QueueItem): Promise<void> {
+  if (!canFindCopy(item)) {
+    throw new Error('保存前の一覧がないため、コピーを探しません（自分のファイルと取り違えないため）。保存し直します');
+  }
+  if (await releasedForOtherAccount(item)) return;
   const t = Date.now();
   const before = new Set(item.beforeIds ?? []);
   // 保存が終わった後に取り始めた一覧だけを見る（前の周回で見た一覧より新しいもの）
@@ -396,7 +462,10 @@ export async function stepFindCopy(item: QueueItem): Promise<void> {
     throw new Error(`保存したはずのファイルが見つかりません（新しく増えたファイル ${fresh.length}件${seen ? `: ${seen}` : ''}）`);
   }
   findListedAt.delete(item.id);
-  await updateItem(item.id, { state: 'copied', destFileId: String(found.id) });
+  // 一覧を見ているあいだに片付けられた件には、コピーを決めない
+  if (!(await updateIfSameStage(item, { state: 'copied', destFileId: String(found.id) }))) {
+    await logEvent('warn', `コピーを探しているあいだに件が片付けられたため、コピーとは決めません: ${item.name}`);
+  }
 }
 
 /** ほかの件のコピーとして決まっている、自分のストレージのファイルID */
@@ -430,6 +499,7 @@ async function sendToJd(item: QueueItem): Promise<true> {
   if (!url) throw new Error('ダウンロードURLを取得できませんでした');
 
   const jdId = await handToJd(item, { url, hash, fileSize }, since);
+  if (jdId === null) return true;
   await updateItem(item.id, { state: 'deleting', hash, jdId, fileSize, handing: undefined, note: undefined });
   await logEvent('info', `JD2へ渡しました: ${item.relDir}\\${item.outName}`);
   return true;
@@ -439,6 +509,22 @@ async function sendToJd(item: QueueItem): Promise<true> {
 export async function stepDelete(item: QueueItem): Promise<void> {
   const destId = item.destFileId;
   if (!destId) throw new Error('削除するコピーのIDがありません');
+  // 安全確認: 保存前の一覧がない件は、コピーの決め方を確かめられないので消さない
+  if (!canFindCopy(item)) {
+    await updateIfSameStage(item, { ...resetAfterSwitch(item), note: '保存前の一覧がないため、コピーは消さずに残しました' });
+    await logEvent('warn', `保存前の一覧がないため、コピーは消さずに残しました: ${item.name}`);
+    return;
+  }
+  // 安全確認: 保存したときとアカウントが変わっていたら、今のアカウントのファイルは消さない
+  if (await releasedForOtherAccount(item)) return;
+  // 安全確認: 消す直前に、まだこのコピーを消す段階のままか（片付けで印が外されていないか）
+  if (
+    !sameStage(
+      item,
+      (await readQueue()).find((i) => i.id === item.id),
+    )
+  )
+    return;
   // 安全確認: 保存前から存在したファイルは絶対に消さない
   if ((item.beforeIds ?? []).includes(destId)) {
     await updateItem(item.id, { state: 'error', error: '削除対象が保存前から存在していたため、削除を中止しました' });
