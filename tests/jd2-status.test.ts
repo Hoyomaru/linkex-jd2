@@ -5,6 +5,7 @@ import {
   cleanupRemovesFinished,
   directHttpLink,
   findHandedLink,
+  grabbedWithUrl,
   jdLinkState,
   MISSING_CONFIRM_MS,
   MISSING_QUICK_MS,
@@ -97,4 +98,24 @@ test('渡し中だった URL のリンクを、directhttp:// の有無を問わ�
 
 test('同じ URL のリンクがなければ null（URL を持たないリンクも合わない）', () => {
   assert.equal(findHandedLink([{ uuid: 1 }, { uuid: 2, url: 'https://cdn.example/x/1' }], 'https://cdn.example/x/2'), null);
+});
+
+test('リンクグラバーで探すときも、directhttp:// の有り無しを問わず同じ URL とみなす', () => {
+  const links = [
+    { uuid: 1, url: 'directhttp://https://cdn.example/a/123' },
+    { uuid: 2, url: 'https://cdn.example/b/456' },
+    { uuid: 3 },
+  ];
+  assert.deepEqual(
+    grabbedWithUrl(links, 'directhttp://https://cdn.example/a/123').map((l) => l.uuid),
+    [1],
+  );
+  assert.deepEqual(
+    grabbedWithUrl(links, 'https://cdn.example/a/123').map((l) => l.uuid),
+    [1],
+  );
+  assert.deepEqual(
+    grabbedWithUrl(links, 'directhttp://https://cdn.example/b/456').map((l) => l.uuid),
+    [2],
+  );
 });
