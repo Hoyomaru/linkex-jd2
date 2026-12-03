@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSerial, sleep } from '../src/shared/async.ts';
+import { createResultCache, createSerial, sleep } from '../src/shared/async.ts';
 
 test('createSerial は頼まれた順に1本ずつ実行する', async () => {
   const serial = createSerial();
@@ -43,4 +43,56 @@ test('createSerial は作るごとに別の列になる', async () => {
   });
   await Promise.all([slow, fast]);
   assert.deepEqual(log, ['two', 'one']);
+});
+
+test('createResultCache は、例外で終わった呼び出しを覚えない（ログインし直した後に同じ失敗を返さない）', async () => {
+  const cache = createResultCache<string, string>(60_000, () => false);
+  let calls = 0;
+  const first = cache.get('k', false, async () => {
+    calls++;
+    throw new Error('ログインが切れています');
+  });
+  await assert.rejects(first);
+  const second = await cache.get('k', false, async () => {
+    calls++;
+    return 'ok';
+  });
+  assert.equal(second, 'ok');
+  assert.equal(calls, 2);
+});
+
+test('createResultCache は、失敗の結果を覚えず、成功は時間内なら使い回す', async () => {
+  let now = 0;
+  const cache = createResultCache<string, { ok: boolean }>(
+    1000,
+    (v) => !v.ok,
+    () => now,
+  );
+  let calls = 0;
+  const run = (ok: boolean) => async () => {
+    calls++;
+    return { ok };
+  };
+  await cache.get('k', false, run(false));
+  await cache.get('k', false, run(true));
+  assert.equal(calls, 2);
+  await cache.get('k', false, run(true));
+  assert.equal(calls, 2);
+  await cache.get('k', true, run(true));
+  assert.equal(calls, 3);
+  now = 2000;
+  await cache.get('k', false, run(true));
+  assert.equal(calls, 4);
+});
+
+test('createResultCache は、同時の呼び出しを1つにまとめる', async () => {
+  const cache = createResultCache<string, number>(1000, () => false);
+  let calls = 0;
+  const make = async () => {
+    calls++;
+    await sleep(10);
+    return 1;
+  };
+  await Promise.all([cache.get('k', false, make), cache.get('k', false, make)]);
+  assert.equal(calls, 1);
 });
