@@ -1,4 +1,5 @@
 import { sleep } from '../shared/async';
+import { frameReloadOutcome } from '../shared/linkex-transient';
 import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
 import { logEvent } from './store';
@@ -163,6 +164,13 @@ export async function callViaFrame(req: BridgeRequest, mayResend: boolean): Prom
       return null;
     }
     if (!result) return null;
+    // 作り直しで切れた呼び出しは、返事がなかったのと同じに扱う（読み取りは作り直した埋め込みで呼び直す）
+    const cut = frameReloadOutcome(result, mayResend, req.path);
+    if (cut === 'resend') {
+      if (attempt >= 3 || !(await ensureFrame())) return null;
+      continue;
+    }
+    if (cut) return cut;
     // ページの部品がまだ読み込まれていない場合は少し待って1回だけやり直す
     if (!result.ok && result.error === 'index_not_found' && attempt < 2) {
       await sleep(1500);
