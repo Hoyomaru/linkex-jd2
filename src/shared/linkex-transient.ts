@@ -24,3 +24,26 @@ export function mayRetryLinkex(method: 'get' | 'post', f: { error: string; statu
 export function isTrafficRefusal(path: string, f: { error: string; status?: number | null }): boolean {
   return path === '/api/drive/v1/file/get' && (f.status === 403 || /^forbidden$/i.test(f.error.trim()));
 }
+
+/** 埋め込みを作り直したため、返事がないまま切れた呼び出しの印（offscreen.ts が返す） */
+export const FRAME_RELOADED = 'frame_reloaded';
+
+/**
+ * 埋め込みで呼んだ結果が、作り直し（アカウントの切り替えに気づいたとき・止まった埋め込みの作り直しなど）で
+ * 切れたものなら、どうするかを返す。切れたのでなければ null（結果をそのまま使う）。
+ * - resend: 読み取りなど、もう一度送ってよい呼び出し。作り直した埋め込みで呼び直す
+ * - 失敗の結果: 保存（file/copy）など二重にしかねない呼び出し。届いたか分からないので送り直さず、
+ *   時間切れと同じ一時的な失敗として返す（件の失敗には数えずに待ち、コピーが出てくるかを確かめる）
+ */
+export function frameReloadOutcome(
+  result: { ok: boolean; error?: string },
+  mayResend: boolean,
+  path: string,
+): 'resend' | { ok: false; error: string } | null {
+  if (result.ok || result.error !== FRAME_RELOADED) return null;
+  if (mayResend) return 'resend';
+  return {
+    ok: false,
+    error: `timeout: 埋め込みページを作り直したため返事がなく、二重に保存しないよう送り直していません（${path}）`,
+  };
+}

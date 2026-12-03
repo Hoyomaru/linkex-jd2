@@ -155,7 +155,7 @@ export function pickLeftovers<T extends { id: unknown }>(files: T[], claimed: Se
  * JD2 に渡し済みならダウンロード中に、それ以外は待機中に戻す（試した回数は変えない）
  */
 export function resetAfterSwitch(item: QueueItem): Pick<QueueItem, 'state'> & Partial<QueueItem> {
-  const copy = { destFileId: undefined, beforeIds: undefined, requeueAfterDelete: undefined };
+  const copy = { destFileId: undefined, beforeIds: undefined, copyUid: undefined, requeueAfterDelete: undefined };
   if (item.jdId) {
     return {
       ...copy,
@@ -189,6 +189,30 @@ export function stateAfterDelete(item: QueueItem, maxAttempts: number): Pick<Que
   if (item.duplicate || item.note === DUPLICATE_NOTE) return { state: 'skipped', duplicate: undefined };
   if (item.requeueAfterDelete) return { state: 'pending', requeueAfterDelete: undefined, note: undefined };
   return { state: item.attempts >= maxAttempts ? 'error' : 'retry', note: undefined };
+}
+
+/**
+ * 段階を進めているあいだに、ほかの処理（アカウント切り替えの片付け・キューから外す・保存し直し）で
+ * 書き換えられていないか。書き換えられていたら、進めた結果を書かない（古い件の続きとして、別のファイルを
+ * コピーと決めたり、外した件を JD2 に渡したりしないため）
+ */
+export function sameStage(snapshot: QueueItem, current: QueueItem | undefined): boolean {
+  return (
+    current !== undefined &&
+    current.state === snapshot.state &&
+    current.copyStartedAt === snapshot.copyStartedAt &&
+    current.destFileId === snapshot.destFileId
+  );
+}
+
+/** 保存したアカウントと今のアカウントが違うか（どちらかが分からなければ違うとは決めない） */
+export function copyFromOtherAccount(item: QueueItem, currentUid: string | null | undefined): boolean {
+  return Boolean(item.copyUid && currentUid && item.copyUid !== currentUid);
+}
+
+/** コピーを探してよいか。保存前の一覧がなければ、ルートの全部が新しく見えて利用者のファイルを取り違えるので探さない */
+export function canFindCopy(item: QueueItem): boolean {
+  return Array.isArray(item.beforeIds);
 }
 
 /** ほかの呼び出しは通っているのに、1件だけ一時的な失敗（5xx・時間切れなど）が続いたら、件の失敗に数えるまでの時間 */

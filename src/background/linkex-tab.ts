@@ -1,4 +1,4 @@
-import { createSerial, sleep } from '../shared/async';
+import { createResultCache, createSerial, sleep } from '../shared/async';
 import { createSharedWatcher } from '../shared/shared-watch';
 import {
   linkexBridgeCall,
@@ -230,9 +230,12 @@ async function findOrOpenTab(): Promise<number> {
   return tab.id;
 }
 
-/** 読み終えた共有はしばらく覚えておき、「選んで追加」→「追加」などで読み直さない */
+/**
+ * 読み終えた共有はしばらく覚えておき、「選んで追加」→「追加」などで読み直さない。
+ * 失敗（ok:false も、ログイン切れなどの例外も）は覚えない
+ */
 const WALK_CACHE_MS = 10 * 60_000;
-const walkCache = new Map<string, { at: number; promise: Promise<WalkResult> }>();
+const walkCache = createResultCache<string, WalkResult>(WALK_CACHE_MS, (res) => !res.ok);
 
 /**
  * 共有の中身をページ内で一括して読む。処理用の順番待ちには並ばない。
@@ -245,17 +248,7 @@ export function walkShareInTab(
   const path = opts.path ?? [];
   // 共有全体とその中のフォルダは別々に覚える
   const key = [token, ...path].join('\u0000');
-  const cached = walkCache.get(key);
-  if (cached && !opts.fresh && Date.now() - cached.at < WALK_CACHE_MS) return cached.promise;
-  const promise = doWalk(token, opts.pageTabId, path).then((res) => {
-    if (!res.ok) walkCache.delete(key); // 失敗は覚えない
-    return res;
-  });
-  walkCache.set(key, { at: Date.now(), promise });
-  for (const [key, entry] of walkCache) {
-    if (Date.now() - entry.at > WALK_CACHE_MS) walkCache.delete(key);
-  }
-  return promise;
+  return walkCache.get(key, Boolean(opts.fresh), () => doWalk(token, opts.pageTabId, path));
 }
 
 /** フォルダから読むときの失敗で、ほかの場所で読み直しても変わらないもの */
