@@ -88,5 +88,32 @@ export function normalizeSettings(stored: unknown): Settings {
     rpcSecret?: string;
     pauseOnTrafficLimit?: boolean;
   };
-  return { ...DEFAULT_SETTINGS, ...rest };
+  const merged: Record<string, unknown> = { ...DEFAULT_SETTINGS, ...rest };
+  // 型の違う値・範囲の外の値は、画面を通さずに入ることがある（古い版で保存した値・別の画面からの書き換えなど）。
+  // そのまま使うと、同時に処理する数が NaN になって何も始まらない、といったことが起きるので、ここでそろえる
+  for (const [key, def] of Object.entries(DEFAULT_SETTINGS)) {
+    const value = merged[key];
+    if (typeof def === 'number') merged[key] = clampSetting(key as NumberSettingKey, value);
+    else if (Array.isArray(def)) merged[key] = Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [...def];
+    else if (typeof value !== typeof def) merged[key] = def;
+  }
+  return merged as unknown as Settings;
+}
+
+export type NumberSettingKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+
+/** 数の設定の範囲（専用ページの欄と同じ）。小数は切り捨てる */
+export const SETTING_RANGES: Record<NumberSettingKey, { min: number; max: number }> = {
+  apiIntervalMs: { min: 0, max: Number.MAX_SAFE_INTEGER },
+  maxDownloads: { min: 1, max: 16 },
+  parallelItems: { min: 1, max: 6 },
+  prefetchItems: { min: 0, max: 3 },
+};
+
+/** 数の設定を範囲に丸める。数として読めなければ初期値 */
+export function clampSetting(key: NumberSettingKey, value: unknown): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS[key];
+  const { min, max } = SETTING_RANGES[key];
+  return Math.min(max, Math.max(min, Math.trunc(n)));
 }

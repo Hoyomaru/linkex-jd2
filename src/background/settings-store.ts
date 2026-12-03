@@ -36,7 +36,8 @@ const saveSerial = createSerial();
 
 export function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   return saveSerial(async () => {
-    const next = { ...(await loadSettings()), ...patch };
+    // 範囲の外・型の違う値を保存しないよう、読むときと同じくそろえてから書く
+    const next = normalizeSettings({ ...(await loadSettings()), ...patch });
     await chrome.storage.local.set({ [SETTINGS_KEY]: next });
     cache = { value: next, at: Date.now() };
     return { ...next };
