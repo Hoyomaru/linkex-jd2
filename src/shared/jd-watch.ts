@@ -32,7 +32,10 @@ export function stuckStep(
   now: number,
 ): { verdict: 'ok' | 'nudge' | 'give-up'; next: StuckWatch | undefined } {
   const bytes = link.bytesLoaded ?? 0;
-  if (!link.running || (link.speed ?? 0) > 0) return { verdict: 'ok', next: undefined };
+  if ((link.speed ?? 0) > 0) return { verdict: 'ok', next: undefined };
+  // 動いていない（JD2 の待ちなど）あいだは時間を数え直すだけで、動かし直し済みの印は残す。
+  // 消すと、動かし直した直後の待ちで印が消え、10分ごとの動かし直しを繰り返してやり直しに進まない
+  if (!link.running) return { verdict: 'ok', next: prev ? { ...prev, since: now } : undefined };
   if (!prev || bytes !== prev.bytes) return { verdict: 'ok', next: { bytes, since: now, nudged: false } };
   if (now - prev.since < STUCK_MS) return { verdict: 'ok', next: prev };
   if (!prev.nudged) return { verdict: 'nudge', next: { ...prev, nudged: true, since: now } };
