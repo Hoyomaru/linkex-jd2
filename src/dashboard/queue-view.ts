@@ -487,13 +487,20 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     if (item.state === 'error' || item.state === 'skipped') {
       const b = el('button', 'small', item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行');
       b.dataset.focusKey = `retry:${item.id}`;
+      // 自分のストレージにコピーが残ったまま止まった件は、コピーを消してからやり直す（処理を開始しているときに消す）
+      if (item.destFileId) b.title = '残っているコピーを削除してから、最初からやり直します（処理中に削除します）';
       run(b, () => must(send({ type: 'queue.retry', id: item.id })));
       actions.append(b);
     }
     if (!IN_STORAGE_STATES.includes(item.state)) {
       const b = el('button', 'small', '外す');
       b.dataset.focusKey = `remove:${item.id}`;
-      b.title = item.state === 'downloading' ? '一覧から外します（JD2のダウンロードは続きます）' : '一覧から外します';
+      b.title =
+        item.state === 'downloading'
+          ? '一覧から外します（JD2のダウンロードは続きます）'
+          : item.destFileId
+            ? '残っているコピーを削除してから一覧から外します（処理中に削除します）'
+            : '一覧から外します';
       run(b, () => must(send({ type: 'queue.remove', id: item.id })));
       actions.append(b);
     }

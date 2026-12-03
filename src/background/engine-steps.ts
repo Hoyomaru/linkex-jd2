@@ -547,6 +547,17 @@ export async function stepDelete(item: QueueItem): Promise<void> {
 
   const after: Partial<QueueItem> = { destFileId: undefined, beforeIds: undefined, deleteAttempts: undefined };
   lap(item.id, '削除', t);
+  // 「外す」ためにコピーを消していた件は、消し終えたら一覧から外す（途中で片付けられて段階が変わっていたら外さない）
+  if (item.removeAfterDelete) {
+    laps.delete(item.id);
+    const removed = await mutateQueue((items) => {
+      const index = items.findIndex((i) => i.id === item.id && sameStage(item, i));
+      if (index >= 0) items.splice(index, 1);
+      return index >= 0;
+    });
+    if (removed) await logEvent('info', `残っていたコピーを削除して、一覧から外しました: ${item.name}`);
+    return;
+  }
   const next = stateAfterDelete(item, MAX_ATTEMPTS);
   await updateItem(item.id, { ...after, ...next });
   if (next.state === 'downloading') await logLaps(item);

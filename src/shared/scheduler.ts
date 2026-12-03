@@ -155,7 +155,17 @@ export function pickLeftovers<T extends { id: unknown }>(files: T[], claimed: Se
  * JD2 に渡し済みならダウンロード中に、それ以外は待機中に戻す（試した回数は変えない）
  */
 export function resetAfterSwitch(item: QueueItem): Pick<QueueItem, 'state'> & Partial<QueueItem> {
-  const copy = { destFileId: undefined, beforeIds: undefined, copyUid: undefined, requeueAfterDelete: undefined };
+  const copy = {
+    destFileId: undefined,
+    beforeIds: undefined,
+    copyUid: undefined,
+    requeueAfterDelete: undefined,
+    removeAfterDelete: undefined,
+  };
+  // 「外す」ためにコピーを消そうとしていた件は、取り直さない（待機中に戻すと、外したはずの件をまたダウンロードしてしまう）
+  if (item.removeAfterDelete) {
+    return { ...copy, state: 'error', error: REMOVE_RELEASED_ERROR, note: undefined };
+  }
   if (item.jdId) {
     return {
       ...copy,
@@ -174,6 +184,10 @@ export function resetAfterSwitch(item: QueueItem): Pick<QueueItem, 'state'> & Pa
 export function requeueBeforeSwitch(item: QueueItem, switching: { reason: 'traffic' } | null): boolean {
   return switching !== null && item.state === 'copied';
 }
+
+/** 「外す」ためにコピーを消す前に、アカウントが変わってコピーを消せなくなったときのエラー */
+export const REMOVE_RELEASED_ERROR =
+  'アカウントが変わったため、前のアカウントに残ったコピーは消さずに残しました。もう一度「外す」を押すと一覧から外します';
 
 /** 重複で省く件のメモ（古い版では、保存経由の件の目印にもこの文言を使っていた） */
 export const DUPLICATE_NOTE = '同じ中身をダウンロード済み';

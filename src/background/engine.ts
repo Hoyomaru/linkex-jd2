@@ -18,6 +18,7 @@ import {
   requeueBeforeSwitch,
   resetAfterSwitch,
 } from '../shared/scheduler';
+import { failOutcome } from '../shared/item-transitions';
 import { loadSettings } from './settings-store';
 import {
   api,
@@ -563,55 +564,15 @@ async function largerThanStorage(item: QueueItem): Promise<boolean> {
   }
 }
 
-async function fail(item: QueueItem, message: string): Promise<void> {
-  // JD2 に渡し終えた件のコピー削除の失敗は、ダウンロードの再試行回数とは別に数える
-  // （同じ回数で数えると、JD2 でのダウンロード中に「エラー」にして見届けなくなる）
-  if (item.state === 'deleting' && item.jdId) {
-    await failDelete(item, message);
-    return;
-  }
-  const attempts = item.attempts + 1;
-  // まだ自分のストレージにコピーが残っている場合は、消してからやり直す
-  const keepForDelete =
-    Boolean(item.destFileId) && (item.state === 'copied' || item.state === 'deleting') && attempts < MAX_ATTEMPTS + 2;
-  await updateItem(item.id, {
-    attempts,
-    error: message,
-    state: keepForDelete ? 'deleting' : attempts >= MAX_ATTEMPTS ? 'error' : 'retry',
-    note: keepForDelete ? '失敗したコピーを削除します' : undefined,
-  });
-  const final = !keepForDelete && attempts >= MAX_ATTEMPTS;
-  await logEvent(final ? 'error' : 'warn', `${final ? 'エラー' : '失敗（再試行します）'}: ${item.name} — ${message}`);
-  if (!keepForDelete) await sleep(2_000);
-}
-
-/** JD2 に渡した後のコピー削除を、何回まで試すか */
+/** JD2 に渡した後のコピー削除を、何回まで試すか（ダウンロードの再試行回数とは別に数える） */
 const MAX_DELETE_ATTEMPTS = 5;
 
-/**
- * JD2 に渡した後のコピー削除が失敗した。何回か試してもだめなら、コピーは残したまま JD2 での見届けに進める
- * （ダウンロードURLは削除しなくても使えるので、ダウンロードには差し支えない）
- */
-async function failDelete(item: QueueItem, message: string): Promise<void> {
-  const deleteAttempts = (item.deleteAttempts ?? 0) + 1;
-  if (deleteAttempts < MAX_DELETE_ATTEMPTS) {
-    await updateItem(item.id, { deleteAttempts, note: `コピーの削除をやり直します（${message}）` });
-    await logEvent('warn', `コピーの削除に失敗（やり直します）: ${item.name} — ${message}`);
-    await sleep(2_000);
-    return;
-  }
-  // 自分のコピーとしての印を外し、「残ったファイルを片付ける」がオンなら後でまとめて消せるようにする
-  await updateItem(item.id, {
-    state: 'downloading',
-    destFileId: undefined,
-    beforeIds: undefined,
-    deleteAttempts: undefined,
-    note: 'コピーを削除できませんでした（自分のストレージに残っています）',
-  });
-  await logEvent(
-    'warn',
-    `コピーを${MAX_DELETE_ATTEMPTS}回削除できなかったため、残したままダウンロードを見届けます: ${item.name} — ${message}`,
-  );
+/** 件ごとに数える失敗。書き換えの決まりは shared/item-transitions.ts の failOutcome */
+async function fail(item: QueueItem, message: string): Promise<void> {
+  const outcome = failOutcome(item, message, MAX_ATTEMPTS, MAX_DELETE_ATTEMPTS);
+  await updateItem(item.id, outcome.patch);
+  await logEvent(outcome.level, outcome.log);
+  if (outcome.pause) await sleep(2_000);
 }
 
 /** 上限待ちの表示。全部のアカウントが尽きているときは、次に再開を試す時刻とアカウントを添える */
