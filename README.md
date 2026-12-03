@@ -147,7 +147,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 
 ### ビルドとテスト
 
-- `npm run build` は型チェック（`tsc --noEmit`）もしてからビルドします。`content.js` だけは別の設定 `vite.content.config.ts` で1ファイルにまとめてビルドします
+- `npm run build` は型チェック（`tsc --noEmit`）もしてからビルドします。コンテンツスクリプト（`content.js`・`drive-frame.js`・`drive-frame-id.js`）は import を使えないので、それぞれ別の設定（`vite.content.config.ts`・`vite.frame.config.ts`・`vite.frame-id.config.ts`）で1ファイルにまとめてビルドします
 - 型チェックだけなら `npm run typecheck`（テストのコードも `tsconfig.test.json` で型チェックします）、テストは `npm test`
 - lint と書式は [Biome](https://biomejs.dev/) で見ます。`npm run lint` で lint、`npm run format` で書式をそろえ、`npm run check` で両方を確かめます（直しはしません）。設定は `biome.json`（`any` と `!` は、Linkex の応答の形や strict の型チェックとの兼ね合いで使っているので見ません。CSS は lint だけで、書式は見ません）
 - GitHub に push すると、Actions（`.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`v2.9.0` のようなタグを push すると、ビルドした `dist` を `linkex-jd2-v2.9.0.zip` にして Release に付けます（タグと `package.json`・`manifest.json` の版がそろっていないと止まります）
@@ -164,7 +164,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）
   - `settings-store.ts`：設定の読み書き（読んだ設定は覚えておき、変わったら入れ替えます）
   - `linkex-bridge.ts`：Linkexのドライブのページ内で、ページの通信部品を `import()` で取り出してAPIを呼びます。署名やログイン情報はページ自身が付けます
-  - `linkex-frame.ts`：拡張機能の裏のページ（`offscreen.html`）にドライブを iframe で埋め込み、その中（`src/content/drive-frame.ts`）で上の関数を呼びます。タブのように凍結されません
+  - `linkex-frame.ts`：拡張機能の裏のページ（`offscreen.html`）にドライブを iframe で埋め込み、その中（`src/content/drive-frame.ts`）で上の関数を呼びます。タブのように凍結されません。埋め込みの中のスクリプトは、親がこの拡張機能のページのときだけ頼みを受けます（自分の ID は `src/content/drive-frame-id.ts` が先に印として付けます。ほかの拡張機能がドライブを埋め込んでも API を呼ばせないため）
   - `linkex-tab.ts`：Linkexを呼ぶ入口。埋め込みが使えないときは、ドライブを固定タブで開いてその中で呼びます
   - `linkex-accounts.ts`：Web版に覚えさせてあるアカウントの読み取りと切り替え、アカウントごとの記録（判定は `src/shared/accounts.ts`）
   - `account-maintenance.ts`：1時間ごとの見回り。今使っていないアカウントの期限を延ばし、尽きたアカウントの転送量を確かめます（ページの中の処理は `src/content/account-ops.ts`。トークンはページから出しません）

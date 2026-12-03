@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTrafficRefusal, isTransientLinkexFailure, mayRetryLinkex } from '../src/shared/linkex-transient.ts';
+import {
+  FRAME_RELOADED,
+  frameReloadOutcome,
+  isTrafficRefusal,
+  isTransientLinkexFailure,
+  mayRetryLinkex,
+} from '../src/shared/linkex-transient.ts';
 
 test('速度制限とサーバー側の不調は一時的', () => {
   assert.equal(isTransientLinkexFailure({ error: 'x', status: 429 }), true);
@@ -33,4 +39,20 @@ test('URLの発行（file/get）が forbidden で断られたら、転送量の�
 test('ほかの呼び先の forbidden や、file/get のほかのエラーは転送量の上限とみなさない', () => {
   assert.equal(isTrafficRefusal('/api/drive/v1/file/copy', { error: 'forbidden' }), false);
   assert.equal(isTrafficRefusal('/api/drive/v1/file/get', { error: 'not found' }), false);
+});
+
+test('埋め込みの作り直しで切れた読み取りは、埋め込みで呼び直す（件の失敗にしない）', () => {
+  assert.equal(frameReloadOutcome({ ok: false, error: FRAME_RELOADED }, true, '/api/drive/v1/file/list'), 'resend');
+});
+
+test('埋め込みの作り直しで切れた保存は、二重に保存しないよう送り直さず、一時的な失敗として待つ', () => {
+  const out = frameReloadOutcome({ ok: false, error: FRAME_RELOADED }, false, '/api/drive/v1/file/copy');
+  assert.notEqual(out, 'resend');
+  assert.notEqual(out, null);
+  if (out && out !== 'resend') assert.equal(isTransientLinkexFailure(out), true);
+});
+
+test('作り直しで切れたのでなければ、結果はそのまま', () => {
+  assert.equal(frameReloadOutcome({ ok: false, error: 'not_found' }, true, '/x'), null);
+  assert.equal(frameReloadOutcome({ ok: true }, false, '/x'), null);
 });

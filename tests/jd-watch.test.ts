@@ -185,3 +185,24 @@ test('少しでも進むか、速さが出ていれば、見張りをやり直�
   const fast = stuckStep(first.next, { running: true, speed: 10, bytesLoaded: 5 }, STUCK_MS);
   assert.deepEqual(fast, { verdict: 'ok', next: undefined });
 });
+
+test('動かし直した直後に一度止まって見えても、動かし直し済みを覚えていて、また進まなければ失敗にする', () => {
+  const stuck = { running: true, speed: 0, bytesLoaded: 5 };
+  let step = stuckStep(undefined, stuck, 0);
+  step = stuckStep(step.next, stuck, STUCK_MS);
+  assert.equal(step.verdict, 'nudge');
+  // 無効→有効にした直後は、JD2 の待ちで動いていないように見える
+  step = stuckStep(step.next, { running: false, speed: 0, bytesLoaded: 5 }, STUCK_MS + 1000);
+  assert.equal(step.verdict, 'ok');
+  assert.equal(step.next?.nudged, true);
+  step = stuckStep(step.next, stuck, STUCK_MS + 2000);
+  step = stuckStep(step.next, stuck, STUCK_MS * 2 + 1000);
+  assert.equal(step.verdict, 'give-up');
+});
+
+test('動いていないあいだの時間は、進まない時間に数えない', () => {
+  const first = stuckStep(undefined, { running: true, speed: 0, bytesLoaded: 5 }, 0);
+  const idle = stuckStep(first.next, { running: false, speed: 0, bytesLoaded: 5 }, STUCK_MS);
+  const again = stuckStep(idle.next, { running: true, speed: 0, bytesLoaded: 5 }, STUCK_MS + 1);
+  assert.equal(again.verdict, 'ok');
+});
