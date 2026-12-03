@@ -13,6 +13,7 @@ import { engineView } from '../ui/live';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
 import { send } from '../shared/messages';
 import { WALK_PROGRESS_KEY, type WalkedFile, type WalkProgress } from '../shared/walk';
+import { errorText } from '../shared/error-text';
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
 
@@ -255,7 +256,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     try {
       await fn();
     } catch (e) {
-      setStatus(String((e as Error)?.message ?? e), 'ng');
+      setStatus(errorText(e), 'ng');
     } finally {
       button.disabled = false;
     }

@@ -9,6 +9,7 @@ import {
 } from '../background/linkex-bridge';
 import { accountTraffic, findDriveClient, refreshAccount } from './account-ops';
 import { isOwnExtensionParent, PARENT_ID_ATTR } from '../shared/frame-parent';
+import { errorText } from '../shared/error-text';
 
 /**
  * 拡張機能の裏のページ（offscreen.html）に埋め込まれた Linkex のドライブの中で動く（MAIN world）。
@@ -53,7 +54,7 @@ if (isOwnExtensionParent(parentOrigin, document.documentElement.getAttribute(PAR
     try {
       result = await handle(msg.body);
     } catch (e) {
-      result = { ok: false, error: String((e as Error)?.message ?? e) };
+      result = { ok: false, error: errorText(e) };
     }
     window.parent.postMessage({ __linkexJd2: 'res', id: msg.id, result }, parentOrigin);
   });

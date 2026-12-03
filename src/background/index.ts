@@ -17,11 +17,12 @@ import { importAccounts, loadRecords, readAccounts, updateRecord } from './linke
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
+import { errorText } from '../shared/error-text';
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
   handle(message, sender.tab?.id)
     .then((data) => sendResponse({ ok: true, data } satisfies Response))
-    .catch((e: unknown) => sendResponse({ ok: false, error: String((e as Error)?.message ?? e) } satisfies Response));
+    .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
   return true; // 非同期で応答する
 });
 

@@ -4,8 +4,8 @@
  * 両方で分け合う実行中の状態は engine-runtime.ts にある。
  */
 import { formatBytes, isFolder, unwrapFile } from '../shared/files';
-import { describeError, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
-import { Jd2ConnectionError } from '../shared/jd2-request';
+import { describeError, errorText, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
+import { isJdAuthFailure, Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
 import {
   hasWaiting,
@@ -28,16 +28,7 @@ import {
   LinkexTrafficLimitError,
   LinkexTransientError,
 } from './api';
-import {
-  errorText,
-  IDLE_WAIT_MS,
-  MAX_ATTEMPTS,
-  noteJdDown,
-  resetRuntime,
-  runtime,
-  sleep,
-  stopWithNotice,
-} from './engine-runtime';
+import { IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
 import { resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
@@ -537,7 +528,7 @@ async function processItem(item: QueueItem): Promise<void> {
       await updateItem(item.id, { note: TRAFFIC_ITEM_NOTE });
       return;
     }
-    if (e instanceof LinkexLoginError || /AUTH_FAILED/.test(errorText(e))) {
+    if (e instanceof LinkexLoginError || isJdAuthFailure(e)) {
       // ログイン切れやJD2側の問題は件ごとの失敗に数えず、全体を止めて知らせる
       await stopWithNotice(errorText(e));
       return;

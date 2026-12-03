@@ -22,7 +22,8 @@ import {
 import { loadSettings } from './settings-store';
 import { api, collectPages, DISK_SPACE_FULL, LinkexError, LinkexTrafficLimitError } from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
-import { errorText, IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
+import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
+import { errorText } from '../shared/error-text';
 import { addDownload, findHanded } from './jd2';
 import { isDownloaded, logEvent, mutateQueue, readQueue, updateItem } from './store';
 

@@ -2,7 +2,7 @@ import { sleep } from '../shared/async';
 import { joinSaveDir } from '../shared/files';
 import { directHttpLink, findHandedLink, grabbedWithUrl } from '../shared/jd2-status';
 import type { JdInfo } from '../shared/messages';
-import { Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
+import { Jd2ApiError, Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
 import { checkJdUrl } from '../shared/jd-url';
 import { loadSettings } from './settings-store';
 
@@ -36,7 +36,7 @@ async function jdWith<T>(options: RequestOptions, path: string, ...params: unkno
   const json = res.json as { data?: T; type?: string } | null;
   if (!res.ok || !json) {
     const hint = json?.type === 'AUTH_FAILED' ? '（JD2にリクエストを断られました。拡張機能を再読み込みしてください）' : '';
-    throw new Error(`JD2のエラー: ${json?.type ?? `HTTP ${res.status}`}${hint}（${path}）`);
+    throw new Jd2ApiError(json?.type, `JD2のエラー: ${json?.type ?? `HTTP ${res.status}`}${hint}（${path}）`);
   }
   return json.data as T;
 }

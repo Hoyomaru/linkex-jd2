@@ -11,7 +11,7 @@ export const MAX_ATTEMPTS = 3;
 export const IDLE_WAIT_MS = 1_000;
 
 export { sleep } from '../shared/async';
-export const errorText = (e: unknown) => String((e as Error)?.message ?? e);
+import { errorText } from '../shared/error-text';
 
 export interface Runtime {
   /** この時刻までは新しい件を始めない（容量不足と言われた後） */

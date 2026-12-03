@@ -20,6 +20,7 @@ import { ArmedKeys, secondPress } from '../ui/confirm';
 import { downloadText } from '../ui/download';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
+import { errorText } from '../shared/error-text';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -77,8 +78,8 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       try {
         await fn();
       } catch (e) {
-        log(`エラー: ${(e as Error).message}`);
-        showNotice(`うまくいきませんでした: ${(e as Error).message}`);
+        log(`エラー: ${errorText(e)}`);
+        showNotice(`うまくいきませんでした: ${errorText(e)}`);
       } finally {
         button.disabled = false;
       }
@@ -131,7 +132,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
         input.value = [...r.invalid, ...r.failed.map((f) => f.token)].join('\n');
       }
     } catch (e) {
-      showAddResult((e as Error).message, 'ng');
+      showAddResult(errorText(e), 'ng');
     } finally {
       addButton.disabled = false;
       addButton.textContent = 'キューに追加';

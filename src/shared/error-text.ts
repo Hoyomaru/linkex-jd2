@@ -39,3 +39,8 @@ export function describeError(error: string): string {
   const rest = error.slice(code!.length).trim();
   return rest ? `${text}（${rest}）` : text;
 }
+
+/** 投げられたもの（Error でなくてもよい）を、ログや画面に出す文字にする */
+export function errorText(e: unknown): string {
+  return String((e as Error)?.message ?? e);
+}

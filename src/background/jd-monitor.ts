@@ -6,7 +6,8 @@ import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch
 import type { QueueItem } from '../shared/queue';
 import { loadSettings } from './settings-store';
 import { Jd2ConnectionError } from '../shared/jd2-request';
-import { errorText, MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
+import { MAX_ATTEMPTS, noteJdDown, runtime } from './engine-runtime';
+import { errorText } from '../shared/error-text';
 import { discardLinks, nudgeLinks, queryLinks } from './jd2';
 import { notify } from './notify';
 import { logEvent, logEvents, readEngine, readQueue, rememberHashes, updateItems } from './store';

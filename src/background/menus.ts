@@ -5,6 +5,7 @@ import { start } from './engine';
 import { enqueueShares } from './enqueue';
 import { readEngine } from './store';
 import { notify } from './notify';
+import { errorText } from '../shared/error-text';
 
 const LINK_PATTERNS = [
   'https://www.linkex.io/f/*',
@@ -58,11 +59,11 @@ async function addFromMenu(text: string): Promise<void> {
         parts.push('処理を開始しました');
       } catch (e) {
         // 追加はできているので、追加の失敗とは分けて知らせる
-        parts.push(`開始できませんでした: ${String((e as Error)?.message ?? e)}`);
+        parts.push(`開始できませんでした: ${errorText(e)}`);
       }
     }
     await notify('menu-add', `リンク ${urls.length}件をキューへ`, parts.join('・'));
   } catch (e) {
-    await notify('menu-add', 'キューに追加できませんでした', String((e as Error)?.message ?? e));
+    await notify('menu-add', 'キューに追加できませんでした', errorText(e));
   }
 }

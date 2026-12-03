@@ -7,6 +7,23 @@ export class Jd2ConnectionError extends Error {
   }
 }
 
+/**
+ * JD2 には届いたが、JD2 がエラーを返した（type は JD2 の返した種類。AUTH_FAILED など。分からなければ undefined）。
+ * 見分けは文言ではなく type で行う
+ */
+export class Jd2ApiError extends Error {
+  readonly type: string | undefined;
+  constructor(type: string | undefined, message: string) {
+    super(message);
+    this.type = type;
+  }
+}
+
+/** JD2 にリクエストを断られた（Origin を外す決まりが効いていないなど）。件ごとの失敗ではなく、全体を止めて知らせる */
+export function isJdAuthFailure(e: unknown): boolean {
+  return e instanceof Jd2ApiError && e.type === 'AUTH_FAILED';
+}
+
 export interface RequestOptions {
   fetchFn?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
