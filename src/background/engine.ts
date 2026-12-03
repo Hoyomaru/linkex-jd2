@@ -7,7 +7,15 @@ import { formatBytes, isFolder, unwrapFile } from '../shared/files';
 import { describeError, isStorageFull, STORAGE_FULL_TEXT } from '../shared/error-text';
 import { Jd2ConnectionError } from '../shared/jd2-request';
 import { FINISHED_STATES, type EngineState, type QueueItem } from '../shared/queue';
-import { IN_STORAGE_STATES, pickLeftovers, pickStarts, requeueBeforeSwitch, resetAfterSwitch } from '../shared/scheduler';
+import {
+  IN_STORAGE_STATES,
+  ITEM_TRANSIENT_LIMIT_MS,
+  itemTransientStep,
+  pickLeftovers,
+  pickStarts,
+  requeueBeforeSwitch,
+  resetAfterSwitch,
+} from '../shared/scheduler';
 import { loadSettings } from './settings-store';
 import {
   api,
@@ -432,6 +440,8 @@ async function processItem(item: QueueItem): Promise<void> {
         await stepDelete(item);
         break;
     }
+    // 一段階進めたので、この件の一時的な失敗の続きは忘れる
+    if (item.transientSince) await updateItem(item.id, { transientSince: undefined });
   } catch (e) {
     if (e instanceof LinkexError && e.code === DISK_SPACE_FULL) {
       // 容量の確認は毎回はせず、足りないと言われたときだけ行う。
@@ -460,6 +470,14 @@ async function processItem(item: QueueItem): Promise<void> {
       return;
     }
     if (e instanceof LinkexTransientError) {
+      // ほかの呼び出しは通っているのに、この件だけ一時的な失敗が続いている（特定のファイルだけ 5xx を返し続けるなど）。
+      // 全体の打ち切りの起点はほかの件の成功で戻るので、件の失敗として数える（数えないと、いつまでも終わらない）
+      const transient = itemTransientStep(item.transientSince, Date.now(), linkexOkAt());
+      if (transient.giveUp) {
+        await updateItem(item.id, { transientSince: undefined });
+        await fail(item, `${errorText(e)}（この件だけ${ITEM_TRANSIENT_LIMIT_MS / 60_000}分以上続いたため）`);
+        return;
+      }
       // ネットが切れた・Linkexが一時的に不調なときは、件ごとの失敗に数えずに待つ。
       // 長く続いたら全体を止めて知らせる
       if (!runtime.linkexDownSince || linkexOkAt() > runtime.linkexDownSince) {
@@ -473,7 +491,7 @@ async function processItem(item: QueueItem): Promise<void> {
         );
         return;
       }
-      await updateItem(item.id, { note: 'Linkexの応答待ち' });
+      await updateItem(item.id, { note: 'Linkexの応答待ち', transientSince: transient.since });
       await sleep(LINKEX_RETRY_MS);
       return;
     }
