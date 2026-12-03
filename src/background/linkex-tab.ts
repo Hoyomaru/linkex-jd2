@@ -9,7 +9,7 @@ import {
   type WalkResult,
 } from './linkex-bridge';
 import { loadSettings } from './settings-store';
-import { WALK_PROGRESS_KEY, type WalkProgress } from '../shared/walk';
+import { WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
 import { logEvent } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
 import { errorText } from '../shared/error-text';
@@ -248,7 +248,7 @@ export function walkShareInTab(
 ): Promise<WalkResult> {
   const path = opts.path ?? [];
   // 共有全体とその中のフォルダは別々に覚える
-  const key = [token, ...path].join('\u0000');
+  const key = walkKey(token, path);
   return walkCache.get(key, Boolean(opts.fresh), () => doWalk(token, opts.pageTabId, path));
 }
 
@@ -265,10 +265,12 @@ const isSharePage = (url: string | undefined) => !!url && /^https:\/\/(www\.)?(l
 async function doWalk(token: string, pageTabId: number | undefined, path: string[], concurrency = 6): Promise<WalkResult> {
   const startedAt = Date.now();
   const state = { finished: false };
+  // 途中経過は共有とフォルダの組ごとに書く（共有全体とその中のフォルダを同時に読んでも混ざらないように）
+  const key = walkKey(token, path);
   let where = '裏の埋め込みページ';
   try {
     let result: WalkResult | null = await walkViaFrame(token, concurrency, path, (p) => {
-      if (!state.finished) void setProgress(token, { ...p, at: Date.now() });
+      if (!state.finished) void setProgress(key, { ...p, at: Date.now() });
     });
     // フォルダが見つからない・決められないのは、どこで読んでも同じなので、ほかの場所で読み直さない
     if (result && !result.ok && FOLDER_ERRORS.has(result.error)) return result;
@@ -285,7 +287,7 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
     // 埋め込みで失敗したら（理由を問わず）固定タブでも試す
     if (!result?.ok) {
       where = 'Linkexのタブ';
-      await setProgress(token, { phase: 'tab', files: 0, bytes: 0, folders: 0, at: Date.now() });
+      await setProgress(key, { phase: 'tab', files: 0, bytes: 0, folders: 0, at: Date.now() });
       const tabId = await ensureLinkexTab();
       result = await walkIn(tabId, token, concurrency, path, state);
       if (!result.ok && result.error === 'index_not_found') {
@@ -304,7 +306,7 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
     return result;
   } finally {
     state.finished = true;
-    await setProgress(token, null);
+    await setProgress(key, null);
   }
 }
 
@@ -322,7 +324,7 @@ async function walkIn(
   let lastAlive = Date.now();
   let stallTimer: ReturnType<typeof setInterval> | undefined;
   const timer = setInterval(async () => {
-    if (await relayProgress(tabId, token, state)) lastAlive = Date.now();
+    if (await relayProgress(tabId, token, path, state)) lastAlive = Date.now();
   }, 700);
   try {
     const stalled = new Promise<WalkResult>((resolve) => {
@@ -337,7 +339,7 @@ async function walkIn(
     if (!result.ok && result.error === 'tab_unresponsive') {
       // ページの中で読み続けないよう止めておく（凍結されていれば、起きたときに止まる）
       void chrome.scripting
-        .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeCancelWalk, args: [token] })
+        .executeScript({ target: { tabId }, world: 'MAIN', func: linkexBridgeCancelWalk, args: [token, path] })
         .catch(() => undefined);
     }
     return result;
@@ -350,20 +352,21 @@ async function walkIn(
 }
 
 /** ページの途中経過を拾う。ページが返事をしたら true */
-async function relayProgress(tabId: number, token: string, state: { finished: boolean }): Promise<boolean> {
+async function relayProgress(tabId: number, token: string, path: string[], state: { finished: boolean }): Promise<boolean> {
   try {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId },
       world: 'MAIN',
-      func: (t: string) => {
-        const p = (window as any).__linkexJd2WalkProgress?.[t];
+      // ページの中で動くので外の関数は使えない（キーは shared/walk.ts の walkKey と同じ決まり）
+      func: (t: string, folders: string[]) => {
+        const p = (window as any).__linkexJd2WalkProgress?.[[t, ...folders].join('\u0000')];
         return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
       },
-      args: [token],
+      args: [token, path],
     });
     const p = injection?.result as Omit<WalkProgress, 'at' | 'phase'> | null | undefined;
     // 読み終わった後に古い途中経過を書き戻さない
-    if (p && !state.finished) await setProgress(token, { ...p, at: Date.now() });
+    if (p && !state.finished) await setProgress(walkKey(token, path), { ...p, at: Date.now() });
     return true;
   } catch {
     // 途中経過は出せなくても構わない
@@ -372,11 +375,12 @@ async function relayProgress(tabId: number, token: string, state: { finished: bo
 }
 
 const progressSerial = createSerial();
-function setProgress(token: string, value: WalkProgress | null): Promise<void> {
+/** 途中経過を storage に書く（key は walkKey。null なら消す） */
+function setProgress(key: string, value: WalkProgress | null): Promise<void> {
   return progressSerial(async () => {
     const all = ((await chrome.storage.local.get(WALK_PROGRESS_KEY))[WALK_PROGRESS_KEY] ?? {}) as Record<string, WalkProgress>;
-    if (value) all[token] = value;
-    else delete all[token];
+    if (value) all[key] = value;
+    else delete all[key];
     await chrome.storage.local.set({ [WALK_PROGRESS_KEY]: all });
   });
 }

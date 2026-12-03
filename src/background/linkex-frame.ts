@@ -228,7 +228,7 @@ export async function walkViaFrame(
     progressTimer = setInterval(async () => {
       try {
         const p = await send<{ files: number; bytes: number; folders: number; waitSec?: number } | null>(
-          { kind: 'progress', token },
+          { kind: 'progress', token, path },
           3_000,
         );
         lastAlive = Date.now();
@@ -246,7 +246,7 @@ export async function walkViaFrame(
     const result = await Promise.race([run, stalled]);
     if (result === 'stalled' || !result) {
       // 埋め込みの中で読み続けないよう止めておく（届かなくても構わない）
-      void send({ kind: 'cancelWalk', token }, 3_000).catch(() => undefined);
+      void send({ kind: 'cancelWalk', token, path }, 3_000).catch(() => undefined);
       markDown('共有の読み込み中に応答がなくなりました');
       return null;
     }

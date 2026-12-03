@@ -12,7 +12,7 @@ import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { engineView } from '../ui/live';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
 import { send } from '../shared/messages';
-import { WALK_PROGRESS_KEY, type WalkedFile, type WalkProgress } from '../shared/walk';
+import { WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { errorText } from '../shared/error-text';
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
@@ -298,7 +298,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     if (changes[ENGINE_KEY]) statusView.setEngine(changes[ENGINE_KEY].newValue as EngineState | undefined);
     if (changes[HASHES_KEY]) adding.setHashes((changes[HASHES_KEY].newValue as Record<string, unknown> | undefined) ?? {});
     if (changes[WALK_PROGRESS_KEY]) {
-      adding.onWalkProgress((changes[WALK_PROGRESS_KEY].newValue as Record<string, WalkProgress> | undefined)?.[token]);
+      adding.onWalkProgress(changes[WALK_PROGRESS_KEY].newValue as Record<string, WalkProgress> | undefined);
     }
   };
   chrome.storage.onChanged.addListener(onStorage);
@@ -411,8 +411,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   setQueue: (all: QueueItem[]) => void;
   /** ダウンロード済みの記録（中身のハッシュ → 名前・時刻）が変わった */
   setHashes: (hashes: Record<string, unknown>) => void;
-  /** 共有を読んでいる途中の件数（読んでいる最中だけ表示する） */
-  onWalkProgress: (p: WalkProgress | undefined) => void;
+  /** 共有を読んでいる途中の件数（読み込みごと。いま読んでいるものだけ表示する） */
+  onWalkProgress: (all: Record<string, WalkProgress> | undefined) => void;
   dispose: () => void;
 } {
   const list = q<HTMLDivElement>('.list');
@@ -466,6 +466,8 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   /** 読み込み中か（途中経過を表示するため）。読んでいるもの（共有・フォルダ）の呼び名 */
   let loading = false;
   let loadingWhat = '共有';
+  /** 読んでいるもの（共有全体かフォルダか）の印。途中経過はこれで選ぶ（先読みのほかの読み込みと混ぜない） */
+  let loadingKey = walkKey(token);
   /** 押す前（マウスを乗せたとき）に読み始めておく。結果は Service Worker が覚えていて、押したときに使われる */
   let prefetched = false;
   const prefetch = () => {
@@ -476,9 +478,10 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       else prefetched = false;
     });
   };
-  const withLoading = async <T>(fn: () => Promise<T>, what = '共有'): Promise<T> => {
+  const withLoading = async <T>(fn: () => Promise<T>, what = '共有', path: string[] = []): Promise<T> => {
     loading = true;
     loadingWhat = what;
+    loadingKey = walkKey(token, path);
     setStatus(`${what}の中身を読み込み中…`);
     try {
       return await fn();
@@ -652,7 +655,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   /** 「選んで追加」の一覧を開く。path があれば、そのフォルダから下だけを出す */
   const openPick = async (path?: string[]) => {
     const [res, stored] = await Promise.all([
-      withLoading(() => send({ type: 'share.walk', token, ...(path ? { path } : {}) }), path ? 'フォルダ' : '共有'),
+      withLoading(() => send({ type: 'share.walk', token, ...(path ? { path } : {}) }), path ? 'フォルダ' : '共有', path),
       chrome.storage.local.get(HASHES_KEY),
     ]);
     if (!res.ok) throw new Error(res.error);
@@ -798,7 +801,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       const path = folderPath;
       if (!path) return;
       closePick();
-      const res = await withLoading(() => send({ type: 'share.walk', token, path }), 'フォルダ');
+      const res = await withLoading(() => send({ type: 'share.walk', token, path }), 'フォルダ', path);
       if (!res.ok) throw new Error(res.error);
       showFolderSize(res.data.files, path);
       const added = await send({
@@ -837,8 +840,9 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       downloaded = new Set(Object.keys(hashes));
       if (walked && !list.hidden) markQueued();
     },
-    onWalkProgress: (p) => {
+    onWalkProgress: (all) => {
       if (!loading) return;
+      const p = all?.[loadingKey];
       if (p?.phase === 'tab') setStatus('Linkexのタブを準備中…');
       else if (p) {
         const counts = `${p.files.toLocaleString()}件・${formatBytes(p.bytes)}（フォルダ ${p.folders}）`;

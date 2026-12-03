@@ -88,13 +88,15 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     page.__linkexJd2WalkProgress ??= {};
     const progressStore = page.__linkexJd2WalkProgress as Record<string, any>;
     const progress = { files: 0, bytes: 0, folders: 0, requests: 0, waitSec: 0, done: false };
-    progressStore[token] = progress;
+    // 共有全体とその中のフォルダは別々に持つ（shared/walk.ts の walkKey と同じ決まり）
+    const walkKey = [token, ...path].join('\u0000');
+    progressStore[walkKey] = progress;
     // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
     // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
     const startedAt = Date.now();
     page.__linkexJd2WalkCancel ??= {};
     const cancelStore = page.__linkexJd2WalkCancel as Record<string, number>;
-    const cancelled = () => (cancelStore[token] ?? 0) > startedAt;
+    const cancelled = () => (cancelStore[walkKey] ?? 0) > startedAt;
 
     // すべての通信をまとめて concurrency 本までに抑える
     let running = 0;
@@ -313,11 +315,14 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
   }
 }
 
-/** linkexBridgeWalkShare で読んでいる最中の共有を止める（ページ内で実行。外の変数を参照してはいけない） */
-export function linkexBridgeCancelWalk(token: string): void {
+/**
+ * linkexBridgeWalkShare で読んでいる最中の共有（path があればその中のフォルダ）を止める。
+ * ページ内で実行するので、外の変数を参照してはいけない（キーは shared/walk.ts の walkKey と同じ決まり）
+ */
+export function linkexBridgeCancelWalk(token: string, path: string[] = []): void {
   const page = window as any;
   page.__linkexJd2WalkCancel ??= {};
-  page.__linkexJd2WalkCancel[token] = Date.now();
+  page.__linkexJd2WalkCancel[[token, ...path].join('\u0000')] = Date.now();
 }
 
 export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult> {
