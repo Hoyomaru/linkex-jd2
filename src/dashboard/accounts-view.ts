@@ -6,6 +6,7 @@ import { expiresAt, type AccountRecord, type AccountWarning, type LinkexAccount 
 import { parseAccountCsv } from '../shared/account-import';
 import { formatBytes } from '../shared/files';
 import { send, type AccountsView } from '../shared/messages';
+import { errorText } from '../shared/error-text';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -123,7 +124,7 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
       showImport(`${parts.join('。')}${notes.length ? `（足さなかったもの: ${notes.join('、')}）` : ''}`);
       await refresh();
     } catch (e) {
-      showImport(`読めませんでした: ${String((e as Error)?.message ?? e)}`);
+      showImport(`読めませんでした: ${errorText(e)}`);
     } finally {
       importButton.disabled = false;
     }

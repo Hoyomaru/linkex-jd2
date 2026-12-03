@@ -12,6 +12,7 @@ import { loadSettings } from './settings-store';
 import { WALK_PROGRESS_KEY, type WalkProgress } from '../shared/walk';
 import { logEvent } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
+import { errorText } from '../shared/error-text';
 
 const DRIVE_URL = 'https://www.linkex.io/drive/all';
 const DRIVE_PATTERN = 'https://www.linkex.io/drive/*';
@@ -341,7 +342,7 @@ async function walkIn(
     }
     return result;
   } catch (e) {
-    return { ok: false, error: String((e as Error)?.message ?? e) };
+    return { ok: false, error: errorText(e) };
   } finally {
     clearInterval(timer);
     clearInterval(stallTimer);

@@ -1,7 +1,7 @@
 import type { AccountRecords, AccountsSnapshot, AccountWarning } from './accounts';
 import type { ImportAccount } from './account-import';
 import type { ImportAccountsResult } from '../background/linkex-bridge';
-import { describeError } from './error-text';
+import { describeError, errorText } from './error-text';
 import type { HashRecords } from './records-io';
 import type { Settings } from './settings';
 import type { WalkedFile } from './walk';
@@ -120,7 +120,7 @@ export async function send<R extends Request>(request: R): Promise<Response<Resp
     if (!res) return { ok: false, error: describeError('no_response') };
     return res.ok ? res : { ...res, error: describeError(res.error) };
   } catch (e) {
-    return { ok: false, error: describeError(String((e as Error)?.message ?? e)) };
+    return { ok: false, error: describeError(errorText(e)) };
   }
 }
 

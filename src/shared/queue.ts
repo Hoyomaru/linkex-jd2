@@ -79,6 +79,16 @@ export interface QueueItem {
    * 試した回数には数えない）
    */
   requeueAfterDelete?: boolean;
+  /**
+   * 利用者が「外す」を押したが、自分のストレージにコピーが残っていたので、消してから一覧から外す
+   * （消し終えたら件ごと外す。外したままだとコピーの持ち主がいなくなり、容量を食い続けるため）
+   */
+  removeAfterDelete?: boolean;
+  /**
+   * アカウント切り替えの片付けなど、担当の外から段階を戻した時刻。担当は、段階を進めている間にこれが変わっていたら
+   * 結果を書かない（古い段階の続きとして書くと、片付けた結果を上書きしてしまう）
+   */
+  resetAt?: number;
   totalLength?: number;
   completedLength?: number;
   note?: string;

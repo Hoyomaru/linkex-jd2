@@ -18,6 +18,7 @@ import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { extractShareUrls, parseShareToken } from '../shared/share-url';
 import { ENGINE_KEY, GROUP_OF, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
+import { errorText } from '../shared/error-text';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -80,7 +81,7 @@ async function addUrls(text: string, button: HTMLButtonElement, label: string): 
     showResult(parts.join('・'), problem ? 'ng' : 'ok');
     return [...r.invalid, ...r.failed.map((f) => f.token)];
   } catch (e) {
-    showResult((e as Error).message, 'ng');
+    showResult(errorText(e), 'ng');
     return text.split(/\s+/).filter(Boolean);
   } finally {
     button.disabled = false;
@@ -196,7 +197,7 @@ collectButton.addEventListener('click', async () => {
     updateCollectCount();
     showResult(`${byToken.size}件の共有リンクが見つかりました`, 'muted');
   } catch (e) {
-    showResult((e as Error).message, 'ng');
+    showResult(errorText(e), 'ng');
   } finally {
     collectButton.disabled = false;
   }
@@ -342,6 +343,6 @@ pollJd((live, error) => {
     }
   } catch (e) {
     $('usage').textContent = '取得できません';
-    $('usage').title = (e as Error).message;
+    $('usage').title = errorText(e);
   }
 })();

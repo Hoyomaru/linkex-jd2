@@ -11,6 +11,7 @@ import { HASHES_KEY } from '../shared/queue';
 import { exportHashes, fileStamp, parseHashExport, searchHashes, type HashRecords } from '../shared/records-io';
 import { downloadText } from '../ui/download';
 import { cleanupRemovesFinished } from '../shared/jd2-status';
+import { errorText } from '../shared/error-text';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -29,7 +30,7 @@ $('log-clear').addEventListener('click', (ev) => {
 
 /** 失敗を、確認用タブのログと、どのタブからも見える画面上部のお知らせに出す */
 function showError(e: unknown) {
-  const message = String((e as Error)?.message ?? e);
+  const message = errorText(e);
   log(`エラー: ${message}`);
   queueView.showNotice(`うまくいきませんでした: ${message}`);
 }
@@ -116,7 +117,7 @@ async function refreshLinkex() {
   } catch (e) {
     void accountsView.refresh(null);
     $('usage-text').textContent = '取得できません';
-    $('usage-text').title = (e as Error).message;
+    $('usage-text').title = errorText(e);
     $('traffic-text').textContent = '-';
     throw e;
   }
@@ -406,7 +407,7 @@ action($('trash-load'), loadTrash);
 
 // ---------- 起動時 ----------
 void loadSettingsIntoForm();
-const refreshQuietly = () => refreshLinkex().catch((e) => log(`Linkexの状態を取得できませんでした: ${(e as Error).message}`));
+const refreshQuietly = () => refreshLinkex().catch((e) => log(`Linkexの状態を取得できませんでした: ${errorText(e)}`));
 void refreshQuietly();
 // 容量・転送量は1分ごとに取り直す（画面が見えているときだけ）
 setInterval(() => {

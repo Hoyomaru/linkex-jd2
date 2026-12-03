@@ -1,6 +1,7 @@
 import type { Request, Response, ResponseMap } from '../shared/messages';
 import { FINISHED_STATES, type QueueItem } from '../shared/queue';
-import { IN_STORAGE_STATES, setSharePriority } from '../shared/scheduler';
+import { setSharePriority } from '../shared/scheduler';
+import { claimedCopies, removePlan, retryPatch } from '../shared/item-transitions';
 import { loadSettings, saveSettings } from './settings-store';
 import { kick, pause, start } from './engine';
 import { refreshDownloads } from './jd-monitor';
@@ -17,11 +18,12 @@ import { importAccounts, loadRecords, readAccounts, updateRecord } from './linke
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
+import { errorText } from '../shared/error-text';
 
 chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) => {
   handle(message, sender.tab?.id)
     .then((data) => sendResponse({ ok: true, data } satisfies Response))
-    .catch((e: unknown) => sendResponse({ ok: false, error: String((e as Error)?.message ?? e) } satisfies Response));
+    .catch((e: unknown) => sendResponse({ ok: false, error: errorText(e) } satisfies Response));
   return true; // 非同期で応答する
 });
 
@@ -146,13 +148,13 @@ const handlers: Handlers = {
   'queue.retry': (req) =>
     mutateQueue((items) => {
       const item = items.find((i) => i.id === req.id);
-      if (item) retryItem(item);
+      if (item) retryItem(items, item);
     }),
   'queue.retryFailed': (req) =>
     mutateQueue((items) => {
       let n = 0;
       for (const item of items) {
-        if (item.state === 'error' && (!req.token || item.shareToken === req.token) && retryItem(item)) n++;
+        if (item.state === 'error' && (!req.token || item.shareToken === req.token) && retryItem(items, item)) n++;
       }
       return n;
     }),
@@ -210,29 +212,32 @@ async function handle(req: Request, pageTabId?: number): Promise<unknown> {
   return handler(req, pageTabId);
 }
 
-/** 失敗・省略した件を、もう一度最初からやり直す状態に戻す */
-function retryItem(item: QueueItem): boolean {
-  if (item.state !== 'error' && item.state !== 'skipped') return false;
-  // 「重複のため省略」を落とし直す場合は、重複判定を外す
-  const force = item.state === 'skipped' || item.force;
-  Object.assign(item, {
-    state: 'retry',
-    attempts: 0,
-    error: undefined,
-    note: undefined,
-    duplicate: undefined,
-    force,
-    updatedAt: Date.now(),
-  });
+/**
+ * 失敗・省略した件を、もう一度最初からやり直す状態に戻す（items をその場で書き換える）。
+ * コピーを持ったまま止まっている件は、コピーを消してから保存し直す（決まりは retryPatch）
+ */
+function retryItem(items: QueueItem[], item: QueueItem): boolean {
+  const patch = retryPatch(item, claimedCopies(items, item.id));
+  if (!patch) return false;
+  Object.assign(item, patch, { updatedAt: Date.now() });
   return true;
 }
 
-/** 一覧から消す。保存中・削除中の件は、ストレージにコピーが残らないよう消させない */
+/**
+ * 一覧から外す。保存中・削除中の件は、ストレージにコピーが残らないよう外さない。
+ * コピーを持ったまま止まっている件は、コピーを消してから外す（決まりは removePlan）。すぐ外した数を返す
+ */
 function removeItems(items: QueueItem[], ids: Set<string>): number {
-  const keep = items.filter((i) => !ids.has(i.id) || IN_STORAGE_STATES.includes(i.state));
-  const removed = items.length - keep.length;
+  const plan = removePlan(items, ids);
+  const now = Date.now();
+  for (const item of items) {
+    const patch = plan.patches.get(item.id);
+    if (patch) Object.assign(item, patch, { updatedAt: now });
+  }
+  const gone = new Set(plan.remove);
+  const keep = items.filter((i) => !gone.has(i.id));
   items.splice(0, items.length, ...keep);
-  return removed;
+  return gone.size;
 }
 
 /** ダウンロードURLがまだ使えるかを、先頭1バイトだけ取得して確かめる */

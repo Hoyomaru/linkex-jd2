@@ -47,3 +47,12 @@ test('JD2 が返したエラー（JSON でない応答も）は呼び直さず�
   assert.equal(r.json, null);
   assert.equal(s.calls(), 1);
 });
+
+test('JD2 に断られたこと（AUTH_FAILED）は、文言ではなく種類で見分ける', async () => {
+  const { Jd2ApiError, isJdAuthFailure } = await import('../src/shared/jd2-request.ts');
+  assert.equal(isJdAuthFailure(new Jd2ApiError('AUTH_FAILED', 'JD2のエラー: AUTH_FAILED')), true);
+  assert.equal(isJdAuthFailure(new Jd2ApiError('BAD_PARAMETERS', 'JD2のエラー: BAD_PARAMETERS')), false);
+  // 文言に AUTH_FAILED が入っているだけのほかのエラー（ファイル名など）では止めない
+  assert.equal(isJdAuthFailure(new Error('保存に失敗しました: AUTH_FAILED.mp4')), false);
+  assert.equal(isJdAuthFailure(new Jd2ConnectionError()), false);
+});

@@ -30,3 +30,12 @@ test('保存領域があふれたエラーは、片付け方を添えた文に�
   assert.equal(isStorageFull('JD2に接続できません'), false);
   assert.match(describeError(raw), /保存領域がいっぱい.*完了・省略を一覧から外す/);
 });
+
+test('投げられたものを文字にする（Error でなくてもよい）', async () => {
+  const { errorText } = await import('../src/shared/error-text.ts');
+  assert.equal(errorText(new Error('だめでした')), 'だめでした');
+  assert.equal(errorText('文字のまま'), '文字のまま');
+  assert.equal(errorText(undefined), 'undefined');
+  assert.equal(errorText(null), 'null');
+  assert.equal(errorText({ message: 42 }), '42');
+});

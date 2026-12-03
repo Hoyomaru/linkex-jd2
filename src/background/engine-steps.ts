@@ -22,9 +22,20 @@ import {
 import { loadSettings } from './settings-store';
 import { api, collectPages, DISK_SPACE_FULL, LinkexError, LinkexTrafficLimitError } from './api';
 import { noteUrlIssued, readAccounts } from './linkex-accounts';
-import { errorText, IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
+import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
+import { errorText } from '../shared/error-text';
 import { addDownload, findHanded } from './jd2';
-import { isDownloaded, logEvent, mutateQueue, readQueue, updateItem } from './store';
+import {
+  isDownloaded,
+  logEvent,
+  mutateQueue,
+  readQueue,
+  updateIfNotReset,
+  updateIfSameStage,
+  updateItem,
+  updateWith,
+} from './store';
+import { handedPatch } from '../shared/item-transitions';
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
 /** 保存が終わってから、コピーが一覧に出てくるのを待つ時間 */
@@ -91,19 +102,6 @@ function listRoot(notBefore: number): RootListing {
 
 /** 件ごとに、コピー探しで最後に見た一覧を取り始めた時刻（同じ一覧を何度も見ないため） */
 const findListedAt = new Map<string, number>();
-
-/**
- * 件が snapshot と同じ段階のままなら patch を書いて true。ほかの処理（切り替えの片付け・キューから外す）で
- * 書き換えられていたら書かずに false（古い件の続きとして書くと、片付けた結果を上書きしてしまう）
- */
-function updateIfSameStage(snapshot: QueueItem, patch: Partial<QueueItem>): Promise<boolean> {
-  return mutateQueue((items) => {
-    const current = items.find((i) => i.id === snapshot.id);
-    if (!current || !sameStage(snapshot, current)) return false;
-    Object.assign(current, patch, { updatedAt: Date.now() });
-    return true;
-  });
-}
 
 /** 今の Linkex のアカウント（タブは開かない。分からなければ null） */
 async function currentUid(): Promise<string | null> {
@@ -183,15 +181,7 @@ async function sendDirect(item: QueueItem): Promise<boolean> {
   if (!(await stillQueued(item.id))) return true;
   const jdId = await handToJd(item, { url, hash, fileSize }, t);
   if (jdId === null) return true;
-  await updateItem(item.id, {
-    state: 'downloading',
-    hash,
-    jdId,
-    fileSize,
-    handing: undefined,
-    note: undefined,
-    error: undefined,
-  });
+  await updateWith(item.id, (current) => handedPatch(item, current, { jdId, hash, fileSize }));
   await logEvent('info', `JD2へ渡しました（保存なし）: ${item.relDir}\\${item.outName}`);
   await logLaps(item);
   return true;
@@ -216,7 +206,7 @@ async function isDuplicate(item: QueueItem, hash: string | null): Promise<boolea
 
 /** 重複のため省く（自分のストレージにコピーがない件だけ。コピーがある件は消してから省く） */
 async function skipDuplicate(item: QueueItem, hash: string | null): Promise<void> {
-  await updateItem(item.id, { state: 'skipped', hash, note: DUPLICATE_NOTE, duplicate: undefined });
+  if (!(await updateIfNotReset(item, { state: 'skipped', hash, note: DUPLICATE_NOTE, duplicate: undefined }))) return;
   await logEvent('info', `重複のため省略: ${item.name}`);
 }
 
@@ -352,7 +342,8 @@ export async function resolveHanding(item: QueueItem): Promise<boolean> {
     await updateItem(item.id, { handing: undefined });
     return false;
   }
-  await updateItem(item.id, adoptHanded(item, jdId));
+  // 書く直前の件で決める（切り替えの片付けでコピーの印が外れていたら、削除には進まず見届ける）
+  if (!(await updateWith(item.id, (current) => adoptHanded(current, jdId)))) return true;
   await logEvent('info', `JD2に渡し済みだったため、そのまま見届けます: ${item.relDir}\\${item.outName}`);
   return true;
 }
@@ -373,7 +364,7 @@ export async function stepCopy(item: QueueItem): Promise<void> {
   t = lap(item.id, `保存前の一覧(${before.size}件)`, t);
   // 一覧を取っているあいだにキューから外された件は、保存しない（保存すると持ち主のないコピーが残る）。
   // 保存中（copying）にした後は外せなくなる
-  const started = await updateItem(item.id, {
+  const started = await updateIfNotReset(item, {
     state: 'copying',
     beforeIds: [...before.keys()],
     copyStartedAt: Date.now(),
@@ -493,14 +484,15 @@ async function sendToJd(item: QueueItem): Promise<true> {
 
   if (await isDuplicate(item, hash)) {
     // コピーを消してから省く（stepDelete が duplicate を見て skipped にする）
-    await updateItem(item.id, { state: 'deleting', hash, duplicate: true, note: DUPLICATE_NOTE });
+    await updateIfSameStage(item, { state: 'deleting', hash, duplicate: true, note: DUPLICATE_NOTE });
     return true;
   }
   if (!url) throw new Error('ダウンロードURLを取得できませんでした');
 
   const jdId = await handToJd(item, { url, hash, fileSize }, since);
   if (jdId === null) return true;
-  await updateItem(item.id, { state: 'deleting', hash, jdId, fileSize, handing: undefined, note: undefined });
+  // 渡している間に切り替えの片付けで戻されていたら、削除には進まず見届ける（handedPatch）
+  await updateWith(item.id, (current) => handedPatch(item, current, { jdId, hash, fileSize }));
   await logEvent('info', `JD2へ渡しました: ${item.relDir}\\${item.outName}`);
   return true;
 }
@@ -527,12 +519,12 @@ export async function stepDelete(item: QueueItem): Promise<void> {
     return;
   // 安全確認: 保存前から存在したファイルは絶対に消さない
   if ((item.beforeIds ?? []).includes(destId)) {
-    await updateItem(item.id, { state: 'error', error: '削除対象が保存前から存在していたため、削除を中止しました' });
+    await updateIfSameStage(item, { state: 'error', error: '削除対象が保存前から存在していたため、削除を中止しました' });
     return;
   }
   // 安全確認: ほかの件のコピーとして決まったファイルは消さない
   if ((await claimedByOthers(item.id)).has(destId)) {
-    await updateItem(item.id, { state: 'error', error: '削除対象がほかの件のコピーと重なったため、削除を中止しました' });
+    await updateIfSameStage(item, { state: 'error', error: '削除対象がほかの件のコピーと重なったため、削除を中止しました' });
     return;
   }
 
@@ -546,8 +538,20 @@ export async function stepDelete(item: QueueItem): Promise<void> {
 
   const after: Partial<QueueItem> = { destFileId: undefined, beforeIds: undefined, deleteAttempts: undefined };
   lap(item.id, '削除', t);
+  // 「外す」ためにコピーを消していた件は、消し終えたら一覧から外す（途中で片付けられて段階が変わっていたら外さない）
+  if (item.removeAfterDelete) {
+    laps.delete(item.id);
+    const removed = await mutateQueue((items) => {
+      const index = items.findIndex((i) => i.id === item.id && sameStage(item, i));
+      if (index >= 0) items.splice(index, 1);
+      return index >= 0;
+    });
+    if (removed) await logEvent('info', `残っていたコピーを削除して、一覧から外しました: ${item.name}`);
+    return;
+  }
   const next = stateAfterDelete(item, MAX_ATTEMPTS);
-  await updateItem(item.id, { ...after, ...next });
+  // 消している間に切り替えの片付けで戻されていたら、片付けの結果を上書きしない
+  if (!(await updateIfSameStage(item, { ...after, ...next }))) return;
   if (next.state === 'downloading') await logLaps(item);
   if (next.state === 'skipped') await logEvent('info', `重複のため省略: ${item.name}`);
 }

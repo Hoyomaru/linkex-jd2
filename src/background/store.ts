@@ -9,6 +9,8 @@ import {
   type QueueItem,
 } from '../shared/queue';
 import { createSerial } from '../shared/async';
+import { resetSince } from '../shared/item-transitions';
+import { sameStage } from '../shared/scheduler';
 import { mergeHashes, type HashRecords } from '../shared/records-io';
 
 // 処理ログ。新しいものを先頭に、最大 MAX_EVENTS 件まで残す
@@ -79,6 +81,38 @@ export function updateItem(id: string, patch: Partial<QueueItem>): Promise<Queue
     Object.assign(item, patch, { updatedAt: Date.now() });
     return { ...item };
   });
+}
+
+/**
+ * 書く直前の件を見て、書く中身を決めてから書く（読んでから書くまでの間に、ほかの処理に書き換えられないように）。
+ * fn が null を返したら書かない。書いた後の件（書かなければ null）を返す
+ */
+export function updateWith(id: string, fn: (current: QueueItem) => Partial<QueueItem> | null): Promise<QueueItem | null> {
+  return mutateQueue((items) => {
+    const item = items.find((i) => i.id === id);
+    if (!item) return null;
+    const patch = fn(item);
+    if (!patch) return null;
+    Object.assign(item, patch, { updatedAt: Date.now() });
+    return { ...item };
+  });
+}
+
+/**
+ * 件が snapshot と同じ段階のままなら patch を書いて true。ほかの処理（切り替えの片付け・キューから外す）で
+ * 書き換えられていたら書かずに false（古い件の続きとして書くと、片付けた結果を上書きしてしまう）。
+ * 段階の途中で担当自身が書き換える件（保存を始めた後の失敗など）には updateIfNotReset を使う
+ */
+export async function updateIfSameStage(snapshot: QueueItem, patch: Partial<QueueItem>): Promise<boolean> {
+  return (await updateWith(snapshot.id, (current) => (sameStage(snapshot, current) ? patch : null))) !== null;
+}
+
+/**
+ * 担当が段階を始めた後に、担当の外から戻されて（切り替えの片付け）・外されていなければ patch を書く。
+ * 担当自身の書き込み（保存を始めたなど）では止めない。書いた後の件（書かなければ null）を返す
+ */
+export function updateIfNotReset(snapshot: QueueItem, patch: Partial<QueueItem>): Promise<QueueItem | null> {
+  return updateWith(snapshot.id, (current) => (resetSince(snapshot, current) ? null : patch));
 }
 
 /** 複数の件をまとめて1回で書き換える（キュー全体の書き込みは重いため） */

@@ -3,6 +3,7 @@ import { frameReloadOutcome } from '../shared/linkex-transient';
 import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
 import { logEvent } from './store';
+import { errorText } from '../shared/error-text';
 
 /**
  * 固定タブを使わず、拡張機能の裏のページ（offscreen.html）に埋め込んだ Linkex のドライブで API を呼ぶ。
@@ -120,7 +121,7 @@ async function prepare(): Promise<boolean> {
         : '埋め込んだページから返事がありません（ログイン画面に移されたか、埋め込みを断られた可能性）',
     );
   } catch (e) {
-    return markDown(String((e as Error)?.message ?? e));
+    return markDown(errorText(e));
   }
 }
 
@@ -150,10 +151,7 @@ export async function callViaFrame(req: BridgeRequest, mayResend: boolean): Prom
     try {
       result = await send<BridgeResult | undefined>({ kind: 'call', req }, CALL_TIMEOUT_MS);
     } catch (e) {
-      const why =
-        e instanceof FrameTimeout
-          ? `応答がありません（${req.path}・${await diagnose(since)}）`
-          : String((e as Error)?.message ?? e);
+      const why = e instanceof FrameTimeout ? `応答がありません（${req.path}・${await diagnose(since)}）` : errorText(e);
       markDown(why);
       if (!mayResend) {
         return {

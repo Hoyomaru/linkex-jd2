@@ -20,6 +20,7 @@ import { ArmedKeys, secondPress } from '../ui/confirm';
 import { downloadText } from '../ui/download';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
+import { errorText } from '../shared/error-text';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -77,8 +78,8 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       try {
         await fn();
       } catch (e) {
-        log(`エラー: ${(e as Error).message}`);
-        showNotice(`うまくいきませんでした: ${(e as Error).message}`);
+        log(`エラー: ${errorText(e)}`);
+        showNotice(`うまくいきませんでした: ${errorText(e)}`);
       } finally {
         button.disabled = false;
       }
@@ -131,7 +132,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
         input.value = [...r.invalid, ...r.failed.map((f) => f.token)].join('\n');
       }
     } catch (e) {
-      showAddResult((e as Error).message, 'ng');
+      showAddResult(errorText(e), 'ng');
     } finally {
       addButton.disabled = false;
       addButton.textContent = 'キューに追加';
@@ -486,13 +487,20 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     if (item.state === 'error' || item.state === 'skipped') {
       const b = el('button', 'small', item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行');
       b.dataset.focusKey = `retry:${item.id}`;
+      // 自分のストレージにコピーが残ったまま止まった件は、コピーを消してからやり直す（処理を開始しているときに消す）
+      if (item.destFileId) b.title = '残っているコピーを削除してから、最初からやり直します（処理中に削除します）';
       run(b, () => must(send({ type: 'queue.retry', id: item.id })));
       actions.append(b);
     }
     if (!IN_STORAGE_STATES.includes(item.state)) {
       const b = el('button', 'small', '外す');
       b.dataset.focusKey = `remove:${item.id}`;
-      b.title = item.state === 'downloading' ? '一覧から外します（JD2のダウンロードは続きます）' : '一覧から外します';
+      b.title =
+        item.state === 'downloading'
+          ? '一覧から外します（JD2のダウンロードは続きます）'
+          : item.destFileId
+            ? '残っているコピーを削除してから一覧から外します（処理中に削除します）'
+            : '一覧から外します';
       run(b, () => must(send({ type: 'queue.remove', id: item.id })));
       actions.append(b);
     }

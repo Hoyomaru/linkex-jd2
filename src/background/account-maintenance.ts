@@ -18,6 +18,7 @@ import {
   updateRecord,
 } from './linkex-accounts';
 import { logEvent } from './store';
+import { errorText } from '../shared/error-text';
 
 const LAST_RUN_KEY = 'accountMaintenanceAt';
 
@@ -35,7 +36,7 @@ export async function maintainAccounts(): Promise<void> {
     await refreshExpiring();
     await checkExhausted();
   } catch (e) {
-    await logEvent('warn', `アカウントの見回りに失敗しました: ${String((e as Error)?.message ?? e)}`);
+    await logEvent('warn', `アカウントの見回りに失敗しました: ${errorText(e)}`);
   } finally {
     running = false;
   }
