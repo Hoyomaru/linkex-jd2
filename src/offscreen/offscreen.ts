@@ -3,6 +3,8 @@
  * Service Worker からの頼みを iframe の中のスクリプト（content/drive-frame.ts）へ取り次ぐ。
  * 固定タブの代わりに、ページ自身に署名とログイン情報を付けさせるための場所。
  */
+import { FRAME_RELOADED } from '../shared/linkex-transient';
+
 const FRAME_ORIGIN = 'https://www.linkex.io';
 const DRIVE_URL = `${FRAME_ORIGIN}/drive/all`;
 
@@ -37,7 +39,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // ほかの画面から Service Worker 宛てに送られたメッセージも届くので、自分宛てのものだけ扱う
   if (message?.target !== 'linkex-frame') return false;
   if (message.kind === 'reload') {
-    for (const resolve of pending.values()) resolve({ ok: false, error: 'frame_reloaded' });
+    // 返事を待っている呼び出しは、作り直しで切れたと返す（Service Worker 側で返事がなかったのと同じに扱う）
+    for (const resolve of pending.values()) resolve({ ok: false, error: FRAME_RELOADED });
     pending.clear();
     iframe.remove();
     iframe = makeFrame();
