@@ -12,7 +12,7 @@ import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { engineView } from '../ui/live';
 import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
 import { send } from '../shared/messages';
-import { WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
+import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { errorText } from '../shared/error-text';
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
@@ -436,7 +436,11 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
   /** 「選んで追加」の種類の絞り込み（null ならすべて） */
   let kind: FileKind | null = null;
 
-  const afterAdd = async (r: { added: number; addedBytes: number; alreadyQueued: number; sameContent: number }) => {
+  /** warning: 大きすぎて一部を読み切れなかったときの知らせ（読めた分は追加している） */
+  const afterAdd = async (
+    r: { added: number; addedBytes: number; alreadyQueued: number; sameContent: number },
+    warning?: string | null,
+  ) => {
     const { added, addedBytes, alreadyQueued: already, sameContent } = r;
     const notes: string[] = [];
     if (already) notes.push(`すでにあった ${already}件`);
@@ -449,7 +453,11 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       text += res.ok ? '。処理を開始しました' : `。開始できませんでした: ${res.error}`;
       ok = res.ok;
     }
-    // 追加はできても、開始できなかったら気づけるよう赤で出す
+    if (warning) {
+      text += `。${warning}`;
+      ok = false;
+    }
+    // 追加はできても、開始できなかった・読み切れなかったら気づけるよう赤で出す
     setStatus(text, ok ? 'ok' : 'ng');
   };
 
@@ -643,7 +651,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       );
       if (!res.ok) throw new Error(res.error);
       if (res.data.failed.length) throw new Error(`読み込めませんでした: ${res.data.failed[0].error}`);
-      await afterAdd(res.data);
+      await afterAdd(res.data, res.data.incomplete[0]?.text);
     }),
   );
 
@@ -710,6 +718,9 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       if (marked.queued) notes.push(`${marked.queued}件はキューにあり`);
       if (marked.downloaded) notes.push(`${marked.downloaded}件はダウンロード済み`);
       if (marked.copies) notes.push(`${marked.copies}件は同じ中身が一覧の前のほうにあり`);
+      // 大きすぎて読み切れなかったら、一覧に全部は出ていないことを知らせる
+      const warning = truncatedText(res.data.truncated);
+      if (warning) notes.push(warning);
       setStatus(notes.length ? `うち ${notes.join('・')}` : '');
     }
   };

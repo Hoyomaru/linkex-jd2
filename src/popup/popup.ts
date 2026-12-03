@@ -73,11 +73,13 @@ async function addUrls(text: string, button: HTMLButtonElement, label: string): 
     if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
     if (r.invalid.length) parts.push(`読めなかったURL ${r.invalid.length}件`);
     if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件（${r.failed[0].error}）`);
+    // 大きすぎて読み切れなかった共有は、読めた分だけ追加している
+    if (r.incomplete.length) parts.push(r.incomplete[0].text);
     if (r.added > 0 && $<HTMLInputElement>('autostart').checked && engine?.paused !== false) {
       const started = await send({ type: 'queue.start' });
       parts.push(started.ok ? '開始しました' : `開始できませんでした: ${started.error}`);
     }
-    const problem = r.invalid.length > 0 || r.failed.length > 0;
+    const problem = r.invalid.length > 0 || r.failed.length > 0 || r.incomplete.length > 0;
     showResult(parts.join('・'), problem ? 'ng' : 'ok');
     return [...r.invalid, ...r.failed.map((f) => f.token)];
   } catch (e) {

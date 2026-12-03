@@ -52,6 +52,7 @@ async function addFromMenu(text: string): Promise<void> {
     if (r.alreadyQueued) parts.push(`すでにあった ${r.alreadyQueued}件`);
     if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
     if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件`);
+    if (r.incomplete.length) parts.push(`一部を読み切れなかった共有 ${r.incomplete.length}件（読めた分を追加）`);
     const { autoStartOnAdd } = await loadSettings();
     if (r.added > 0 && autoStartOnAdd && (await readEngine()).paused) {
       try {

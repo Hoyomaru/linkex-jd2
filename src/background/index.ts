@@ -174,7 +174,12 @@ const handlers: Handlers = {
     const res = await walkShareInTab(req.token, { pageTabId, path: req.path });
     if (!res.ok) throw new Error(res.error);
     // 共有全体を読んだときは、ファイルが全部1つのフォルダの下にあるかで決める（フォルダから読んだときはページが決める）
-    return { shareName: res.shareName, files: res.files, collapseRoot: res.collapseRoot ?? singleTopFolder(res.files) !== null };
+    return {
+      shareName: res.shareName,
+      files: res.files,
+      collapseRoot: res.collapseRoot ?? singleTopFolder(res.files) !== null,
+      ...(res.truncated ? { truncated: res.truncated } : {}),
+    };
   },
   'queue.addFiles': (req) =>
     addWalkedToQueue([{ token: req.token, shareName: req.shareName, files: req.files, collapseRoot: req.collapseRoot }]),

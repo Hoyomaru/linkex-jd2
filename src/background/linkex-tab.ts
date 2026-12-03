@@ -9,7 +9,7 @@ import {
   type WalkResult,
 } from './linkex-bridge';
 import { loadSettings } from './settings-store';
-import { WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
+import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
 import { logLater } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
 import { errorText } from '../shared/error-text';
@@ -302,6 +302,8 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
         'info',
         `${path.length ? `共有の中のフォルダ（${path.length}段目）を` : '共有を'}読み込み: ${result.files.length}件・フォルダ ${folders}・通信 ${result.requests}回・${sec}秒（${where}で）`,
       );
+      const warning = truncatedText(result.truncated);
+      if (warning) logLater('warn', `「${result.shareName}」は${warning}`);
     }
     return result;
   } finally {
