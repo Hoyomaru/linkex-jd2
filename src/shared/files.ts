@@ -27,18 +27,36 @@ export function formatBytes(n: number | undefined | null): string {
 }
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+/** 名前の長さの上限（UTF-16 の数で。フォルダを含めたパス全体が長くなりすぎないように） */
+const MAX_NAME = 150;
+/** 長い名前を切るときに残す拡張子（16文字まで。空白やドットを含むものは拡張子とみなさない） */
+const EXTENSION = /\.[^.\s]{1,16}$/u;
+
+/** 末尾の「.」と空白（全角空白なども）を消す。Windows は末尾のこれらを黙って落とし、名前が変わってしまう */
+const trimTail = (s: string) => s.replace(/[.\s]+$/u, '');
+
+/** 先頭から n 文字までにする。2つで1文字の文字（絵文字など）の途中では切らない */
+function cutAt(s: string, n: number): string {
+  const cut = s.slice(0, n);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
 
 /** Windowsで使えない文字を置き換え、ファイル名・フォルダ名として安全にする */
 export function sanitizeName(name: string, fallback = '_'): string {
-  let s = String(name ?? '')
-    .replace(/[\\/:*?"<>|]/g, '_')
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ファイル名に使えない制御文字を消すため
-    .replace(/[\u0000-\u001f]/g, '')
-    .replace(/[. ]+$/, '')
-    .trim();
+  let s = trimTail(
+    String(name ?? '')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: ファイル名に使えない制御文字を消すため
+      .replace(/[\u0000-\u001f]/g, '')
+      .trim(),
+  );
   if (!s) s = fallback;
   if (RESERVED.test(s)) s = `_${s}`;
-  return s.length > 150 ? s.slice(0, 150) : s;
+  if (s.length <= MAX_NAME) return s;
+  // 長い名前は拡張子を残して本体を切る（切ると拡張子が消え、何のファイルか分からなくなるため）
+  const ext = EXTENSION.exec(s)?.[0] ?? '';
+  const stem = trimTail(cutAt(s.slice(0, s.length - ext.length), MAX_NAME - ext.length));
+  return `${stem || fallback}${ext}`;
 }
 
 /** 同じフォルダ内で名前がぶつかったら「名前 (2).拡張子」のように番号を付ける */
