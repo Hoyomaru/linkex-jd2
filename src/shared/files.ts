@@ -101,3 +101,16 @@ export function matchesQuery(file: { name: string; folders: string[] }, query: s
   const text = norm([...file.folders, file.name].join('/'));
   return words.every((w) => text.includes(w));
 }
+
+/**
+ * JD2 に渡す保存先（基準フォルダ＋基準フォルダからの相対フォルダ）。区切りは \ にそろえる。
+ * 基準フォルダがドライブ直下（C:\）なら区切りを残す（C: だけだとドライブ相対になり、JD2 の作業フォルダに保存される）。
+ * 基準フォルダが分からなければ（JD2 が既定の保存先を返さないなど）、相対フォルダだけ
+ */
+export function joinSaveDir(base: string | null | undefined, rel: string): string {
+  const joined = [base ?? '', rel]
+    .map((p) => p.replace(/\//g, '\\').replace(/\\+$/, ''))
+    .filter(Boolean)
+    .join('\\');
+  return /^[A-Za-z]:$/.test(joined) ? `${joined}\\` : joined;
+}
