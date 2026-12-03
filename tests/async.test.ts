@@ -96,3 +96,27 @@ test('createResultCache は、同時の呼び出しを1つにまとめる', asyn
   await Promise.all([cache.get('k', false, make), cache.get('k', false, make)]);
   assert.equal(calls, 1);
 });
+
+test('待たずに走らせた処理の失敗は、受け手に渡し、受け手が失敗しても外に漏らさない', async () => {
+  const { settle } = await import('../src/shared/async.ts');
+  const seen: unknown[] = [];
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  (globalThis as any).process.on('unhandledRejection', onUnhandled);
+  try {
+    settle(Promise.reject(new Error('だめ')), (e) => seen.push(e));
+    settle(Promise.reject(new Error('受け手も失敗')), () => {
+      throw new Error('受け手の失敗');
+    });
+    settle(Promise.reject(new Error('非同期の受け手も失敗')), async () => {
+      throw new Error('受け手の失敗');
+    });
+    settle(Promise.resolve(1), (e) => seen.push(e));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(seen.length, 1);
+    assert.match(String((seen[0] as Error).message), /だめ/);
+    assert.equal(unhandled.length, 0);
+  } finally {
+    (globalThis as any).process.off('unhandledRejection', onUnhandled);
+  }
+});

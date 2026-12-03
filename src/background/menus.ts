@@ -3,7 +3,7 @@ import { loadSettings } from './settings-store';
 import { extractShareUrls } from '../shared/share-url';
 import { start } from './engine';
 import { enqueueShares } from './enqueue';
-import { readEngine } from './store';
+import { inBackground, readEngine } from './store';
 import { notify } from './notify';
 import { errorText } from '../shared/error-text';
 
@@ -36,7 +36,7 @@ export function createMenus(): void {
 export function setupMenuClicks(): void {
   chrome.contextMenus.onClicked.addListener((info) => {
     const text = info.menuItemId === 'add-link' ? (info.linkUrl ?? '') : (info.selectionText ?? '');
-    void addFromMenu(text);
+    inBackground('右クリックメニューからの追加', addFromMenu(text));
   });
 }
 

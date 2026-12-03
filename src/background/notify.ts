@@ -1,4 +1,5 @@
 import { loadSettings } from './settings-store';
+import { inBackground } from './store';
 
 /**
  * Windowsの通知を出す。設定で切っていれば何もしない。
@@ -23,7 +24,7 @@ export async function notify(id: string, title: string, message: string): Promis
 /** 通知を押したら専用ページを開く */
 export function setupNotificationClick(openDashboard: () => Promise<unknown>): void {
   chrome.notifications.onClicked.addListener((id) => {
-    void openDashboard();
-    void chrome.notifications.clear(id);
+    inBackground('専用ページを開く', openDashboard());
+    inBackground('通知を消す', chrome.notifications.clear(id));
   });
 }

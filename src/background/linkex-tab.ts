@@ -10,7 +10,7 @@ import {
 } from './linkex-bridge';
 import { loadSettings } from './settings-store';
 import { WALK_PROGRESS_KEY, walkKey, type WalkProgress } from '../shared/walk';
-import { logEvent } from './store';
+import { logLater } from './store';
 import { callViaFrame, walkViaFrame } from './linkex-frame';
 import { errorText } from '../shared/error-text';
 
@@ -270,18 +270,18 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
   let where = '裏の埋め込みページ';
   try {
     let result: WalkResult | null = await walkViaFrame(token, concurrency, path, (p) => {
-      if (!state.finished) void setProgress(key, { ...p, at: Date.now() });
+      if (!state.finished) setProgress(key, { ...p, at: Date.now() }).catch(() => undefined);
     });
     // フォルダが見つからない・決められないのは、どこで読んでも同じなので、ほかの場所で読み直さない
     if (result && !result.ok && FOLDER_ERRORS.has(result.error)) return result;
-    if (result && !result.ok) void logEvent('warn', `埋め込みページで共有を読めませんでした: ${result.error}`);
+    if (result && !result.ok) logLater('warn', `埋め込みページで共有を読めませんでした: ${result.error}`);
     if (!result?.ok && pageTabId !== undefined) {
       const tab = await chrome.tabs.get(pageTabId).catch(() => undefined);
       if (isSharePage(tab?.url)) {
         where = '共有ページ';
         result = await walkIn(pageTabId, token, concurrency, path, state);
         if (!result.ok && FOLDER_ERRORS.has(result.error)) return result;
-        if (!result.ok) void logEvent('warn', `共有ページで共有を読めませんでした: ${result.error}`);
+        if (!result.ok) logLater('warn', `共有ページで共有を読めませんでした: ${result.error}`);
       }
     }
     // 埋め込みで失敗したら（理由を問わず）固定タブでも試す
@@ -298,7 +298,7 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
     const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
     if (result.ok) {
       const folders = new Set(result.files.map((f) => f.folders.join('/'))).size;
-      void logEvent(
+      logLater(
         'info',
         `${path.length ? `共有の中のフォルダ（${path.length}段目）を` : '共有を'}読み込み: ${result.files.length}件・フォルダ ${folders}・通信 ${result.requests}回・${sec}秒（${where}で）`,
       );
@@ -431,7 +431,7 @@ export function callLinkex(req: BridgeRequest, opts: { noNewTab?: boolean } = {}
     // 遅い呼び出しは、どこで時間がかかっているかを後から調べられるよう記録する
     const elapsed = Date.now() - startedAt;
     if (elapsed >= SLOW_CALL_MS) {
-      void logEvent(
+      logLater(
         'warn',
         `Linkexの応答が遅い: ${req.path}・${(elapsed / 1000).toFixed(1)}秒${result.ok ? '' : `（${result.error}）`}`,
       );
@@ -534,7 +534,7 @@ async function execute(tabId: number, req: BridgeRequest): Promise<BridgeResult>
           throw new Error('Linkexのタブが応答しません。Linkexのタブを一度開いてから、もう一度「開始」を押してください');
         }
         const why = await diagnoseStall(tabId, req, since);
-        void logEvent('warn', `Linkexのタブが応答しないため、読み込み直します: ${req.path}（${why}）`);
+        logLater('warn', `Linkexのタブが応答しないため、読み込み直します: ${req.path}（${why}）`);
       }
       // Edgeは裏のタブを数秒で凍結することがあり、よく起きるので1回ずつは書かず、回数だけ数える
       if (e instanceof TabFrozenError && !reloading.has(tabId)) frozenReloads++;

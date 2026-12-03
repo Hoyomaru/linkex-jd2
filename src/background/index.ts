@@ -8,7 +8,17 @@ import { refreshDownloads } from './jd-monitor';
 import { addWalkedToQueue, enqueueShares } from './enqueue';
 import { callLinkex, ensureLinkexTab, walkShareInTab } from './linkex-tab';
 import { addDownload, getInfo, queryLinks, totalSpeed } from './jd2';
-import { clearEvents, clearHashes, importHashes, mutateQueue, readEngine, readQueue, removeHashes } from './store';
+import {
+  clearEvents,
+  clearHashes,
+  importHashes,
+  inBackground,
+  logLater,
+  mutateQueue,
+  readEngine,
+  readQueue,
+  removeHashes,
+} from './store';
 import { watchBadge } from './badge';
 import { createMenus, setupMenuClicks } from './menus';
 import { setupNotificationClick } from './notify';
@@ -36,32 +46,52 @@ chrome.runtime.onMessage.addListener((message: Request, sender, sendResponse) =>
 });
 
 // JD2に断られないよう、JD2へのリクエストから Origin を外す（Service Worker が起きるたびに入れ直す）
-void installOriginRule();
+inBackground('JD2へのリクエストの Origin を外す決まりの登録', installOriginRule());
 
 // Service Worker が止められても、1分ごとに起きて続きを再開する。
 // 起きるたびに作り直すと周期の起点が今に戻ってしまうので、なければ作る
-void chrome.alarms.get('tick').then((alarm) => {
-  if (!alarm) void chrome.alarms.create('tick', { periodInMinutes: 1 });
-});
+inBackground(
+  '1分ごとの見回りの登録',
+  chrome.alarms.get('tick').then(async (alarm) => {
+    if (!alarm) await chrome.alarms.create('tick', { periodInMinutes: 1 });
+  }),
+);
 // 画面からのメッセージなどで起きたときも、見回りを待たずに続きを再開する（動いていれば何もしない）
-void resumeIfRunning();
-chrome.alarms.onAlarm.addListener(async (alarm) => {
+inBackground('続きの再開', resumeIfRunning());
+chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== 'tick') return;
   // 今使っていないアカウントの期限の延長と、尽きたアカウントの転送量の確認（1時間ごと）
-  void maintainAccounts();
-  const engine = await readEngine();
-  if (!engine.paused) kick();
-  else await refreshDownloads().catch(() => undefined);
+  inBackground('アカウントの見回り', maintainAccounts());
+  inBackground(
+    '1分ごとの見回り',
+    readEngine().then(async (engine) => {
+      if (!engine.paused) kick();
+      else await refreshDownloads().catch(() => undefined);
+    }),
+  );
 });
-chrome.runtime.onStartup.addListener(resumeIfRunning);
+chrome.runtime.onStartup.addListener(() => inBackground('続きの再開', resumeIfRunning()));
 
 // ツールバーの残り件数・右クリックメニュー・通知のクリック
 watchBadge();
 setupMenuClicks();
 setupNotificationClick(() => openDashboard());
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(() => {
+  // 右クリックメニューは、古い版の記録の移し替えに失敗しても必ず作る
+  createMenus();
+  // 移し替えに失敗しても、続きの再開はする
+  inBackground(
+    'インストール・更新のときの続きの再開',
+    migrateOldItems()
+      .catch((e) => logLater('warn', `古い版の記録を今の形に移せませんでした: ${errorText(e)}`))
+      .then(() => resumeIfRunning()),
+  );
+});
+
+/** 古い版の記録を今の形に移す */
+function migrateOldItems(): Promise<void> {
   // Motrix版で渡したダウンロードは、Motrixの中で最後まで続くので、こちらでは完了扱いにする
-  await mutateQueue((items) => {
+  return mutateQueue((items) => {
     for (const item of items) {
       const old = item as QueueItem & { gid?: string };
       if (old.gid !== undefined) {
@@ -72,9 +102,7 @@ chrome.runtime.onInstalled.addListener(async () => {
       }
     }
   });
-  createMenus();
-  await resumeIfRunning();
-});
+}
 
 /** 専用ページを開く。すでに開いていればそのタブを前に出す */
 async function openDashboard(tab?: string): Promise<true> {

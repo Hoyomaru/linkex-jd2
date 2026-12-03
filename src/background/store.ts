@@ -8,7 +8,8 @@ import {
   type EventEntry,
   type QueueItem,
 } from '../shared/queue';
-import { createSerial } from '../shared/async';
+import { createSerial, settle } from '../shared/async';
+import { errorText } from '../shared/error-text';
 import { resetSince } from '../shared/item-transitions';
 import { sameStage } from '../shared/scheduler';
 import { mergeHashes, type HashRecords } from '../shared/records-io';
@@ -17,6 +18,21 @@ import { mergeHashes, type HashRecords } from '../shared/records-io';
 const eventSerial = createSerial();
 export function logEvent(level: EventEntry['level'], message: string): Promise<void> {
   return logEvents([[level, message]]);
+}
+
+/** 待たずに処理ログを書く（書けなくても処理は止めない。書けなかったことはコンソールに出す） */
+export function logLater(level: EventEntry['level'], message: string): void {
+  settle(logEvent(level, message), (e) => console.warn('処理ログを書けませんでした', message, e));
+}
+
+/**
+ * 待たずに走らせる処理。失敗したら「what に失敗しました」と処理ログに残す
+ * （拾わないと Service Worker のコンソールに出るだけで、原因を追えない）
+ */
+export function inBackground(what: string, p: Promise<unknown>): void {
+  settle(p, (e) => {
+    logLater('warn', `${what}に失敗しました: ${errorText(e)}`);
+  });
 }
 
 /**

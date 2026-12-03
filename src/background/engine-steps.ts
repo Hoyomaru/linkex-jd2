@@ -26,6 +26,7 @@ import { IDLE_WAIT_MS, MAX_ATTEMPTS, runtime, sleep } from './engine-runtime';
 import { errorText } from '../shared/error-text';
 import { addDownload, findHanded } from './jd2';
 import {
+  inBackground,
   isDownloaded,
   logEvent,
   mutateQueue,
@@ -167,7 +168,7 @@ async function sendDirect(item: QueueItem): Promise<boolean> {
     throw e;
   }
   t = lap(item.id, 'URL取得(直接)', t);
-  void noteUrlIssued();
+  inBackground('URLを出した記録', noteUrlIssued());
   const { url, hash, fileSize } = readDownloadable(data, item);
   if (await isDuplicate(item, hash)) {
     await skipDuplicate(item, hash);
@@ -478,7 +479,7 @@ export async function stepSend(item: QueueItem): Promise<void> {
 async function sendToJd(item: QueueItem): Promise<true> {
   const t = Date.now();
   const data = await api.fileGet(item.destFileId!);
-  void noteUrlIssued();
+  inBackground('URLを出した記録', noteUrlIssued());
   const { url, hash, fileSize } = readDownloadable(data, item);
   const since = lap(item.id, 'URL取得', t);
 
