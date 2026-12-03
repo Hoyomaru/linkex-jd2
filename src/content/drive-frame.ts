@@ -8,6 +8,7 @@ import {
   type BridgeRequest,
 } from '../background/linkex-bridge';
 import { accountTraffic, findDriveClient, refreshAccount } from './account-ops';
+import { isOwnExtensionParent, PARENT_ID_ATTR } from '../shared/frame-parent';
 
 /**
  * 拡張機能の裏のページ（offscreen.html）に埋め込まれた Linkex のドライブの中で動く（MAIN world）。
@@ -41,7 +42,9 @@ let received = 0;
 
 const parentOrigin = window.top !== window ? (location.ancestorOrigins?.[0] ?? '') : '';
 
-if (parentOrigin.startsWith('chrome-extension://')) {
+// この拡張機能の裏のページに埋め込まれたときだけ頼みを受ける（印は drive-frame-id.ts が先に付ける）。
+// ほかの拡張機能がドライブを埋め込んでも、ログイン付きの API を呼ばせない
+if (isOwnExtensionParent(parentOrigin, document.documentElement.getAttribute(PARENT_ID_ATTR))) {
   window.addEventListener('message', async (ev: MessageEvent) => {
     if (ev.origin !== parentOrigin || ev.source !== window.parent) return;
     const msg = ev.data as { __linkexJd2?: string; id?: number; body?: FrameRequest } | null;

@@ -39,6 +39,16 @@
         "https://www.linkex.io/drive/*"
       ],
       "js": [
+        "drive-frame-id.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.linkex.io/drive/*"
+      ],
+      "js": [
         "drive-frame.js"
       ],
       "run_at": "document_idle",
