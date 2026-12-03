@@ -87,12 +87,17 @@ export function cleanupRemovesFinished(action: string | null): boolean {
 }
 
 /**
- * JD2 の一覧（url 付きで取ったもの）から、渡し中だった URL のリンクを探し、そのIDを返す。なければ null。
- * JD2 が directhttp:// を外して持つことがあるので、外した形で比べる
+ * JD2 の一覧（url 付きで取ったもの）で、URL が同じリンク。JD2 は directhttp:// を外して持つことも
+ * 付けたまま持つこともあるので、どちらも外した形で比べる（JD2 の URL はここだけで比べる）
  */
-export function findHandedLink(links: { uuid: number; url?: string }[], url: string): string | null {
+export function grabbedWithUrl<T extends { url?: string }>(links: T[], url: string): T[] {
   const plain = (u: string) => u.replace(/^directhttp:\/\//i, '');
   const want = plain(url);
-  const hit = links.find((l) => l.url !== undefined && plain(l.url) === want);
+  return links.filter((l) => l.url !== undefined && plain(l.url) === want);
+}
+
+/** JD2 の一覧（url 付きで取ったもの）から、渡し中だった URL のリンクを探し、そのIDを返す。なければ null */
+export function findHandedLink(links: { uuid: number; url?: string }[], url: string): string | null {
+  const hit = grabbedWithUrl(links, url)[0];
   return hit ? String(hit.uuid) : null;
 }

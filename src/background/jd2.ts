@@ -1,6 +1,6 @@
 import { sleep } from '../shared/async';
 import { joinSaveDir } from '../shared/files';
-import { directHttpLink, findHandedLink } from '../shared/jd2-status';
+import { directHttpLink, findHandedLink, grabbedWithUrl } from '../shared/jd2-status';
 import type { JdInfo } from '../shared/messages';
 import { Jd2ConnectionError, requestJd, type RequestOptions } from '../shared/jd2-request';
 import { checkJdUrl } from '../shared/jd-url';
@@ -152,9 +152,8 @@ export async function findHanded(url: string): Promise<string | null> {
 
 /** リンクグラバーにある、この URL のリンク */
 async function grabbedByUrl(url: string): Promise<{ uuid: number }[]> {
-  const plain = url.replace(/^directhttp:\/\//i, '');
   const links = await jd<{ uuid: number; url?: string }[]>('linkgrabberv2/queryLinks', { url: true, maxResults: -1, startAt: 0 });
-  return links.filter((l) => l.url === plain);
+  return grabbedWithUrl(links, url);
 }
 
 /** ジョブが終わってから、同じ URL のリンクが出てくるのを待つ時間 */
