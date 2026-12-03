@@ -14,7 +14,7 @@
         <div class="status-line">
           <h1 class="brand"><img src="/icons/icon.svg" alt="" width="22" height="22" />Linkex JD2</h1>
           <span id="engine-pill" class="pill">停止中</span>
-          <span id="engine-message" class="muted engine-message"></span>
+          <span id="engine-message" class="muted engine-message" role="status"></span>
           <button id="engine-toggle" class="primary toggle">開始</button>
         </div>
         <div class="metrics">
@@ -59,7 +59,7 @@
           <div class="row" style="margin-top: 8px">
             <button id="queue-add" class="primary">キューに追加</button>
             <label class="check"><input type="checkbox" id="add-autostart" checked /> 追加したら開始する</label>
-            <span id="add-result" class="add-result"></span>
+            <span id="add-result" class="add-result" role="status"></span>
           </div>
         </section>
 
@@ -67,7 +67,7 @@
           <div class="ov-top">
             <div id="ov-percent" class="ov-percent">-</div>
             <div class="ov-text">
-              <strong id="ov-count">キューは空です</strong>
+              <strong id="ov-count">読み込み中…</strong>
               <span id="ov-bytes" class="muted"></span>
             </div>
           </div>
@@ -93,7 +93,7 @@
             </div>
           </div>
           <div id="queue-groups"></div>
-          <p id="queue-empty" class="empty">キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。</p>
+          <p id="queue-empty" class="empty" hidden>キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。</p>
         </section>
       </div>
 
@@ -124,7 +124,7 @@
             </div>
             <div class="row" style="margin-top: 10px">
               <button type="button" id="jd-test">接続テスト</button>
-              <span id="jd-status" class="muted"></span>
+              <span id="jd-status" class="muted" role="status"></span>
             </div>
             <p class="hint">JD2の「設定 → 詳細設定」で「RemoteAPI: Deprecated Api Enabled」をオンにして、JD2を再起動しておきます。保存先にもう同じ名前のファイルがあると、JD2が上書きするか聞いてきて止まるので、JD2の「ファイルが既に存在する場合」の設定も確かめておいてください。</p>
           </section>
@@ -156,7 +156,7 @@
 
           <div class="save-bar">
             <button type="submit" class="primary">保存</button>
-            <span id="settings-saved" class="muted"></span>
+            <span id="settings-saved" class="muted" role="status"></span>
           </div>
         </form>
 
@@ -183,7 +183,7 @@
             <button id="accounts-import">CSVから足す</button>
             <input type="file" id="accounts-import-file" accept=".csv,text/csv" hidden />
           </div>
-          <p id="accounts-import-result" class="hint" hidden></p>
+          <p id="accounts-import-result" class="hint" role="status" hidden></p>
           <p class="hint">転送量を確かめる：今使っていないアカウントの転送量を、切り替えずに聞きます（各行の「確認」で1つだけでも）。1時間ごとの見回りが確かめるのは尽きたアカウントだけなので、足したばかりで「未確認」のものはこれで確かめます。</p>
           <p class="hint">CSVから足す：見出しの行に <code>uid</code> と <code>refresh_token</code> の列があるCSVを選ぶと、まとめて足します（<code>token</code>・<code>email</code>・<code>status</code>・<code>created</code> の列はあれば使い、<code>password</code> などほかの列は読みません）。すでにあって期限内のアカウントと今使っているアカウントはそのままにし、期限切れのものは入れ直します。ログイン情報は Linkex の保存場所に書くだけで、拡張機能には残しません。</p>
           <p class="hint">アカウントの足し方：Linkex で右上のアイコン →「ログアウト」→ 別のアカウントでログインすると、ここに足されます。拡張機能が使う Linkex（このブラウザ）で行ってください。外すときは、Linkex の「アカウントを切り替え」→「編集」で外します。</p>

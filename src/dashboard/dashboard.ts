@@ -73,6 +73,8 @@ function fileRow(name: string, size: string, buttons: HTMLButtonElement[]): HTML
   const tdActions = document.createElement('td');
   tdActions.className = 'actions';
   tdActions.append(...buttons);
+  // 同じ文字のボタンが行ごとに並ぶので、どの行のボタンかを読み上げでも分かるようにする
+  for (const b of buttons) b.setAttribute('aria-label', `${name}：${b.textContent}`);
   tr.append(tdName, tdSize, tdActions);
   return tr;
 }
@@ -105,9 +107,9 @@ async function refreshLinkex() {
   try {
     const [usage, traffic] = await Promise.all([linkexPeek.usage(), linkexPeek.traffic()]);
     $('usage-text').textContent = `${formatBytes(usage.usedSpace)} / ${formatBytes(usage.totalSpace)}`;
-    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace);
+    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace, '容量の使い具合');
     $('traffic-text').textContent = `${formatBytes(traffic.usedTraffic)} / ${formatBytes(traffic.totalTraffic)}`;
-    setMeter($('traffic-bar'), traffic.usedTraffic, traffic.totalTraffic);
+    setMeter($('traffic-bar'), traffic.usedTraffic, traffic.totalTraffic, '転送量の使い具合');
     queueView.setTraffic(traffic);
     const current = { used: traffic.usedTraffic, total: traffic.totalTraffic };
     const view = await accountsView.refresh(current);
@@ -189,7 +191,13 @@ function clampField(form: HTMLFormElement, name: NumberSettingKey, label: string
 
 async function loadSettingsIntoForm() {
   const res = await send({ type: 'settings.get' });
-  if (!res.ok) return log(`設定の読み込みに失敗: ${res.error}`);
+  if (!res.ok) {
+    log(`設定の読み込みに失敗: ${res.error}`);
+    const saved = $('settings-saved');
+    saved.textContent = `設定を読み込めませんでした（このページを読み込み直してください）: ${res.error}`;
+    saved.className = 'ng';
+    return;
+  }
   const s = res.data;
   (form.elements.namedItem('jdUrl') as HTMLInputElement).value = s.jdUrl;
   (form.elements.namedItem('downloadDir') as HTMLInputElement).value = s.downloadDir;
@@ -464,6 +472,7 @@ function renderHashHits() {
     button.type = 'button';
     button.className = 'small';
     button.textContent = '消す';
+    button.setAttribute('aria-label', `${hit.name} の記録を消す`);
     button.title = '記録から消すと、次に同じ中身を追加したときにもう一度ダウンロードします';
     button.addEventListener('click', () => void removeHashRecords([hit.hash], button));
     li.append(name, when, button);

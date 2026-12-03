@@ -14,7 +14,7 @@ import {
   type QueueItem,
 } from '../shared/queue';
 import type { TrafficInfo } from '../shared/estimate';
-import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate } from '../ui/summary';
+import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, renderEstimate, setBar } from '../ui/summary';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { ArmedKeys, secondPress } from '../ui/confirm';
 import { downloadText } from '../ui/download';
@@ -271,7 +271,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       $('ov-percent').textContent = '-';
       $('ov-count').textContent = 'キューは空です';
       $('ov-bytes').textContent = '';
-      $('ov-bar').style.width = '0';
+      setBar($('ov-bar'), 0, '全体の進み具合');
     } else {
       const extra = [s.counts.skipped ? `省略 ${s.counts.skipped}` : '', s.counts.error ? `失敗 ${s.counts.error}` : ''].filter(
         Boolean,
@@ -279,7 +279,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       $('ov-percent').innerHTML = percentHtml(s);
       $('ov-count').textContent = `${countText(s)}${extra.length ? `（${extra.join('・')}）` : ''}`;
       $('ov-bytes').textContent = bytesText(s);
-      $('ov-bar').style.width = `${s.pct}%`;
+      setBar($('ov-bar'), s.pct, '全体の進み具合');
       // 専用ページは、何件分の速度かも添える
       $('ov-speed').textContent = s.downloading ? `${s.downloading}件・${formatSpeed(s.speed)}` : '-';
       $('ov-left').textContent = leftText(s);
@@ -291,6 +291,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     const badge = $('tab-badge-error');
     badge.hidden = s.counts.error === 0;
     badge.textContent = String(s.counts.error);
+    badge.setAttribute('aria-label', `失敗 ${s.counts.error}件`);
     const retry = $<HTMLButtonElement>('retry-failed');
     retry.hidden = s.counts.error === 0;
     retry.textContent = `失敗 ${s.counts.error}件をすべて再試行`;
@@ -299,12 +300,16 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
 
   function renderFilters(counts: Record<QueueGroup, number>, total: number) {
     const box = $('filters');
+    // 処理中は何度も描き直すので、札を選んでいた（キーボードで動いていた）ら、描き直した後も同じ札に戻す
+    const active = document.activeElement as HTMLElement | null;
+    const focused = active && box.contains(active) ? active.dataset.focusKey : undefined;
     box.replaceChildren(
       ...FILTERS.map((f) => {
         const n = f === 'all' ? total : counts[f];
         const chip = el('button', `chip${filter === f ? ' active' : ''}`, f === 'all' ? 'すべて' : GROUP_LABELS[f]);
         // 選ばれているかを、色だけでなく読み上げでも伝える
         chip.setAttribute('aria-pressed', String(filter === f));
+        chip.dataset.focusKey = `filter:${f}`;
         chip.append(el('span', 'n', String(n)));
         chip.addEventListener('click', () => {
           filter = f;
@@ -313,6 +318,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
         return chip;
       }),
     );
+    if (focused) box.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
   function render() {
@@ -396,8 +402,8 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     stats.push(formatBytes(s.bytesTotal));
     const meter = el('div', 'meter group-meter');
     const fill = el('div');
-    fill.style.width = `${percent(s.counts.done, s.total - s.counts.skipped)}%`;
     meter.append(fill);
+    setBar(fill, percent(s.counts.done, s.total - s.counts.skipped), `${all[0].shareName || token} の完了した件数`);
 
     const actions = el('div', 'group-actions');
     if (s.counts.error) {
@@ -482,12 +488,13 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       state.append(meter, text);
       if (item.jdId) liveRows.set(item.jdId, { bar, text });
       // JD2から取れるまでは、保存してある値で出しておく
-      bar.style.width = `${percent(item.completedLength ?? 0, item.totalLength ?? item.size ?? 0)}%`;
+      setBar(bar, percent(item.completedLength ?? 0, item.totalLength ?? item.size ?? 0), `${item.name} のダウンロード`);
     }
 
     const actions = el('div', 'actions');
     if (item.state === 'error' || item.state === 'skipped') {
       const b = el('button', 'small', item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行');
+      b.setAttribute('aria-label', `${item.name} を${item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行'}`);
       b.dataset.focusKey = `retry:${item.id}`;
       // 自分のストレージにコピーが残ったまま止まった件は、コピーを消してからやり直す（処理を開始しているときに消す）
       if (item.destFileId) b.title = '残っているコピーを削除してから、最初からやり直します（処理中に削除します）';
@@ -496,6 +503,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     }
     if (!IN_STORAGE_STATES.includes(item.state)) {
       const b = el('button', 'small', '外す');
+      b.setAttribute('aria-label', `${item.name} を一覧から外す`);
       b.dataset.focusKey = `remove:${item.id}`;
       b.title =
         item.state === 'downloading'
@@ -517,7 +525,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       const p = progress.get(jdId);
       if (!p) continue;
       const pct = percent(p.completed, p.total);
-      row.bar.style.width = `${pct}%`;
+      setBar(row.bar, pct);
       row.text.textContent = `${pct.toFixed(1)}%・${formatSpeed(p.speed)}・残り ${formatEta(p.total - p.completed, p.speed)}`;
     }
   }

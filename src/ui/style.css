@@ -236,3 +236,8 @@ button.big { padding: 7px 14px; font-weight: 600; }
 button[data-icon]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; vertical-align: -1px; background: currentColor; }
 button[data-icon='play']::before { clip-path: polygon(10% 0, 100% 50%, 10% 100%); }
 button[data-icon='pause']::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 100%, 0 0, 65% 0, 100% 0, 100% 100%, 65% 100%, 65% 0); }
+
+/* 動きを減らす設定のときは、バーの伸び縮みや開閉の動きを止める */
+@media (prefers-reduced-motion: reduce) {
+  .meter > div { transition: none; }
+}

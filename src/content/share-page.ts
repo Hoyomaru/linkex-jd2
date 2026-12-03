@@ -10,7 +10,7 @@ import { laterCopies, matchesQuery } from '../shared/files';
 import { crumbPath } from '../shared/share-crumbs';
 import { fileKind, KIND_LABELS, type FileKind } from '../shared/media-type';
 import { engineView } from '../ui/live';
-import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, speedText } from '../ui/summary';
+import { bytesText, countChips, countText, etaText, leftText, overviewOf, percentHtml, setBar, speedText } from '../ui/summary';
 import { send } from '../shared/messages';
 import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { errorText } from '../shared/error-text';
@@ -109,6 +109,9 @@ button[data-icon="pause"]::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 1
 .p-side .p-bytes { color: var(--muted); }
 .meter { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .meter > div { height: 100%; background: var(--accent); transition: width .4s; }
+@media (prefers-reduced-motion: reduce) {
+  .meter > div { transition: none; }
+}
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 8px; }
 .tile { background: var(--bg); border-radius: 7px; padding: 4px 7px; display: flex; flex-direction: column; min-width: 0; }
 .tile .label { color: var(--muted); font-size: 11px; }
@@ -273,6 +276,8 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     collapseButton.innerHTML = collapsed ? ICON_PLUS : ICON_MINUS;
     collapseButton.title = collapsed ? 'Linkex JD2 を開く' : '小さくする';
     collapseButton.setAttribute('aria-label', collapseButton.title);
+    // 開いているか閉じているかを、読み上げでも伝える
+    collapseButton.setAttribute('aria-expanded', String(!collapsed));
   };
   collapseButton.addEventListener('click', () => {
     const collapsed = !isCollapsed();
@@ -361,7 +366,7 @@ function setupStatus(
     q('.p-pct').innerHTML = percentHtml(s);
     q('.p-count').textContent = countText(s);
     q('.p-bytes').textContent = bytesText(s);
-    q('.p-bar').style.width = `${s.pct}%`;
+    setBar(q('.p-bar'), s.pct, 'この共有の進み具合');
 
     const busyNow = s.counts.active + s.counts.waiting > 0;
     q('.tiles').hidden = !busyNow;

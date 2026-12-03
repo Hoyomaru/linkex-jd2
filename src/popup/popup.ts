@@ -9,6 +9,7 @@ import {
   overviewOf,
   percentHtml,
   renderEstimate,
+  setBar,
   setMeter,
   speedText,
 } from '../ui/summary';
@@ -250,8 +251,7 @@ function render() {
     $('count').textContent = countText(s);
     $('bytes').textContent = bytesText(s);
   }
-  $('bar').style.width = `${s.pct}%`;
-  $('bar-wrap').setAttribute('aria-valuenow', String(Math.floor(s.pct)));
+  setBar($('bar'), s.pct);
 
   $('speed').textContent = speedText(s);
   $('left').textContent = leftText(s);
@@ -284,8 +284,8 @@ function render() {
         const bar = document.createElement('div');
         const done = p?.completed ?? item.completedLength ?? 0;
         const total = p?.total || item.totalLength || item.size || 0;
-        bar.style.width = `${percent(done, total)}%`;
         meter.append(bar);
+        setBar(bar, percent(done, total), `${item.name} のダウンロード`);
         li.append(meter);
         live.textContent = p
           ? `${percent(done, total).toFixed(1)}%・${formatSpeed(p.speed)}・残り ${formatEta(total - done, p.speed)}`
@@ -315,14 +315,30 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 void load();
 
+/** JD2 につながらないときの帯。文が変わったときだけ書き直す（1.5秒ごとに書き直すと、読み上げが繰り返す） */
+function showJdAlert(message: string | null) {
+  const box = $('jd-alert');
+  box.hidden = message === null;
+  if (message === null || box.dataset.message === message) return;
+  box.dataset.message = message;
+  const text = document.createElement('span');
+  text.textContent = message;
+  // 接続先の設定は専用ページにあるので、そこへ行けるようにする
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'small';
+  open.textContent = '設定を開く';
+  open.addEventListener('click', () => void openDashboard('settings'));
+  box.replaceChildren(text, ' ', open);
+}
+
 pollJd((live, error) => {
   progress = toProgressMap(live);
   $('jd-dot').className = `dot ${live ? 'ok' : 'ng'}`;
   $('jd-text').textContent = live ? 'JD2 接続中' : 'JD2 に接続できません';
   $('jd').title = error ?? '';
   // 原因と対処はツールチップだけでなく、上に出す（拡張機能の裏側が応えないなど、JD2 以外の失敗もそのまま出す）
-  $('jd-alert').hidden = Boolean(live);
-  $('jd-alert').textContent = live ? '' : (error ?? 'JD2 に接続できません');
+  showJdAlert(live ? null : (error ?? 'JD2 に接続できません'));
   render();
 });
 
@@ -332,9 +348,9 @@ pollJd((live, error) => {
     traffic = t;
     render();
     $('usage').textContent = `${formatBytes(usage.usedSpace)} / ${formatBytes(usage.totalSpace)}`;
-    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace);
+    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace, '容量の使い具合');
     $('traffic').textContent = `${formatBytes(t.usedTraffic)} / ${formatBytes(t.totalTraffic)}`;
-    setMeter($('traffic-bar'), t.usedTraffic, t.totalTraffic);
+    setMeter($('traffic-bar'), t.usedTraffic, t.totalTraffic, '転送量の使い具合');
     // アカウントが2つ以上なら、転送量がどのアカウントのものかを添え、見積もりは切り替えに使うアカウント全部の残りで出す
     const accounts = await send({ type: 'accounts.list' });
     if (accounts.ok) {
@@ -344,7 +360,10 @@ pollJd((live, error) => {
       render();
     }
   } catch (e) {
-    $('usage').textContent = '取得できません';
-    $('usage').title = errorText(e);
+    // 容量と転送量は同じ呼び出しで取るので、どちらも取れなかったと出す
+    for (const id of ['usage', 'traffic']) {
+      $(id).textContent = '取得できません';
+      $(id).title = errorText(e);
+    }
   }
 })();

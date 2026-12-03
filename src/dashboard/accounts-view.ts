@@ -132,7 +132,11 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
 
   toggle.addEventListener('change', async () => {
     const res = await send({ type: 'settings.set', patch: { switchAccounts: toggle.checked } });
-    if (!res.ok) log(`設定の保存に失敗: ${res.error}`);
+    if (!res.ok) {
+      log(`設定の保存に失敗: ${res.error}`);
+      toggle.checked = !toggle.checked;
+      showImport(`保存できませんでした: ${res.error}`);
+    }
   });
 
   function renderWarnings(list: AccountWarning[]) {
@@ -149,7 +153,10 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
           button.textContent = '知らせを消す';
           button.addEventListener('click', async () => {
             const res = await send({ type: 'accounts.forget', uid: w.uid });
-            if (!res.ok) log(`消せませんでした: ${res.error}`);
+            if (!res.ok) {
+              log(`消せませんでした: ${res.error}`);
+              showImport(`知らせを消せませんでした: ${res.error}`);
+            }
             await refresh();
           });
           row.append(button);
@@ -191,7 +198,11 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
         box.setAttribute('aria-label', `${a.name} を切り替えに使う`);
         box.addEventListener('change', async () => {
           const res = await send({ type: 'accounts.setEnabled', uid: a.uid, on: box.checked });
-          if (!res.ok) log(`設定の保存に失敗: ${res.error}`);
+          if (!res.ok) {
+            log(`設定の保存に失敗: ${res.error}`);
+            box.checked = !box.checked;
+            showImport(`${a.name} の設定を保存できませんでした: ${res.error}`);
+          }
         });
         label.append(box, document.createTextNode(a.name));
         onCell.append(label);
