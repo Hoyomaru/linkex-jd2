@@ -46,6 +46,7 @@
       .add > summary::-webkit-details-marker { display: none; }
       .add > summary:hover { background: var(--soft); }
       .add > summary .plus { width: 14px; height: 14px; fill: none; stroke: var(--accent-strong); stroke-width: 1.8; stroke-linecap: round; transition: transform .15s ease-out; }
+      @media (prefers-reduced-motion: reduce) { .add > summary .plus { transition: none; } }
       .add[open] > summary .plus { transform: rotate(45deg); }
       .add > summary .sub { margin-left: auto; font-weight: 400; font-size: var(--fs-s); color: var(--muted); }
       .add-body { padding: 0 12px 12px; }
@@ -86,7 +87,7 @@
       <div id="jd-alert" class="jd-alert" role="alert" hidden></div>
       <section id="hero" class="card hero empty">
         <div class="hero-top">
-          <div id="percent" class="percent">キューは空です</div>
+          <div id="percent" class="percent">読み込み中…</div>
           <div class="hero-side small">
             <div id="count" class="count"></div>
             <div id="bytes" class="muted"></div>

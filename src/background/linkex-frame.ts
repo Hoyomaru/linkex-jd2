@@ -2,7 +2,7 @@ import { sleep } from '../shared/async';
 import { frameReloadOutcome } from '../shared/linkex-transient';
 import type { BridgeRequest, BridgeResult, WalkResult } from './linkex-bridge';
 import type { FrameRequest } from '../content/drive-frame';
-import { logEvent } from './store';
+import { logLater } from './store';
 import { errorText } from '../shared/error-text';
 
 /**
@@ -89,7 +89,7 @@ async function ensureFrame(): Promise<boolean> {
 async function checkAlive(): Promise<boolean> {
   const res = await send<{ ready: boolean } | undefined>({ kind: 'ping' }, PING_TIMEOUT_MS).catch(() => undefined);
   if (res?.ready) return true;
-  void logEvent('info', 'しばらく使っていなかった裏の埋め込みページが応答しないため、作り直します');
+  logLater('info', 'しばらく使っていなかった裏の埋め込みページが応答しないため、作り直します');
   state = { kind: 'down', at: 0 };
   readying ??= prepare().finally(() => (readying = null));
   return readying;
@@ -110,7 +110,7 @@ async function prepare(): Promise<boolean> {
       if (res?.path) lastPath = res.path;
       if (res?.ready) {
         state = { kind: 'ok' };
-        void logEvent('info', 'Linkexを裏の埋め込みページで呼びます（固定タブは使いません）');
+        logLater('info', 'Linkexを裏の埋め込みページで呼びます（固定タブは使いません）');
         return true;
       }
       await sleep(500);
@@ -135,7 +135,7 @@ export function refreshFrame(): void {
 
 function markDown(reason: string): false {
   state = { kind: 'down', at: Date.now() };
-  void logEvent('warn', `裏の埋め込みページが使えないため、固定タブで続けます: ${reason}`);
+  logLater('warn', `裏の埋め込みページが使えないため、固定タブで続けます: ${reason}`);
   return false;
 }
 
@@ -176,7 +176,7 @@ export async function callViaFrame(req: BridgeRequest, mayResend: boolean): Prom
     }
     if (!loggedFirstCall) {
       loggedFirstCall = true;
-      void logEvent(
+      logLater(
         'info',
         `埋め込みページでの最初の呼び出し: ${req.path}・${result.ok ? '成功' : `失敗（${result.error}）`}・${((Date.now() - since) / 1000).toFixed(1)}秒`,
       );
@@ -228,7 +228,7 @@ export async function walkViaFrame(
     progressTimer = setInterval(async () => {
       try {
         const p = await send<{ files: number; bytes: number; folders: number; waitSec?: number } | null>(
-          { kind: 'progress', token },
+          { kind: 'progress', token, path },
           3_000,
         );
         lastAlive = Date.now();
@@ -246,7 +246,7 @@ export async function walkViaFrame(
     const result = await Promise.race([run, stalled]);
     if (result === 'stalled' || !result) {
       // 埋め込みの中で読み続けないよう止めておく（届かなくても構わない）
-      void send({ kind: 'cancelWalk', token }, 3_000).catch(() => undefined);
+      void send({ kind: 'cancelWalk', token, path }, 3_000).catch(() => undefined);
       markDown('共有の読み込み中に応答がなくなりました');
       return null;
     }

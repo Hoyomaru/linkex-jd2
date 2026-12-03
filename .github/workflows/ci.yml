@@ -15,8 +15,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           # package.json の engines（テストが .ts をそのまま Node で動かすため 22.18 以上）
           node-version: '22.x'
@@ -43,11 +43,26 @@ jobs:
       - name: 拡張機能を zip にする
         if: github.ref_type == 'tag'
         run: cd dist && zip -r "../linkex-jd2-${GITHUB_REF_NAME}.zip" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag'
         with:
           name: linkex-jd2-${{ github.ref_name }}
           path: linkex-jd2-${{ github.ref_name }}.zip
+
+  # いちばん新しい LTS（Node 26）でもテストとビルドが通るか（ローカルの開発は新しい Node で行うことが多いため）
+  latest-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.x'
+          cache: npm
+      - run: npm ci
+      - name: テスト
+        run: npm test
+      - name: ビルド
+        run: npm run build
 
   release:
     needs: check
@@ -56,7 +71,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: linkex-jd2-${{ github.ref_name }}
       - name: Release に zip を付ける

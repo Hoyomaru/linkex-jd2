@@ -41,3 +41,17 @@ export function createResultCache<K, V>(ttlMs: number, isFailure: (value: V) => 
     },
   };
 }
+
+/**
+ * 待たずに走らせる処理の失敗を拾って onError に渡す（拾わないと unhandled rejection になり、
+ * Service Worker のコンソールに出るだけで原因を追えない）。onError 自身の失敗（同期・非同期とも）は外に漏らさない
+ */
+export function settle(p: Promise<unknown>, onError: (e: unknown) => unknown): void {
+  p.catch(async (e) => {
+    try {
+      await onError(e);
+    } catch {
+      // 失敗を知らせる処理まで失敗したら、あきらめる（保存領域があふれたなど）
+    }
+  });
+}

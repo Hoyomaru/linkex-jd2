@@ -4,6 +4,7 @@ import { appendWalked, type WalkedShare } from '../shared/queue-add';
 import { parseShareTokens } from '../shared/share-url';
 import type { AddFilesResult, EnqueueResult } from '../shared/messages';
 import { walkShareInTab } from './linkex-tab';
+import { truncatedText } from '../shared/walk';
 import { downloadedHashes, mutateQueue } from './store';
 
 export type { WalkedShare };
@@ -15,7 +16,16 @@ const SHARE_CONCURRENCY = 3;
 export async function enqueueShares(text: string, pageTabId?: number): Promise<EnqueueResult> {
   const startedAt = Date.now();
   const { tokens, invalid } = parseShareTokens(text);
-  const result: EnqueueResult = { added: 0, addedBytes: 0, alreadyQueued: 0, sameContent: 0, invalid, failed: [], elapsedMs: 0 };
+  const result: EnqueueResult = {
+    added: 0,
+    addedBytes: 0,
+    alreadyQueued: 0,
+    sameContent: 0,
+    invalid,
+    failed: [],
+    incomplete: [],
+    elapsedMs: 0,
+  };
 
   // 貼った順番どおりにキューへ並ぶよう、読み終わった順ではなく元の順で追加する
   const walked: (WalkedShare | null)[] = new Array(tokens.length).fill(null);
@@ -30,6 +40,8 @@ export async function enqueueShares(text: string, pageTabId?: number): Promise<E
       }));
       if (res.ok) {
         walked[index] = { token, shareName: res.shareName, files: res.files, collapseRoot: singleTopFolder(res.files) !== null };
+        const warning = truncatedText(res.truncated);
+        if (warning) result.incomplete.push({ token, text: `「${res.shareName}」は${warning}` });
       } else {
         result.failed.push({ token, error: describeError(res.error) });
       }

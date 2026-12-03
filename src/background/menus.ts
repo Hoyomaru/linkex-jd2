@@ -3,7 +3,7 @@ import { loadSettings } from './settings-store';
 import { extractShareUrls } from '../shared/share-url';
 import { start } from './engine';
 import { enqueueShares } from './enqueue';
-import { readEngine } from './store';
+import { inBackground, readEngine } from './store';
 import { notify } from './notify';
 import { errorText } from '../shared/error-text';
 
@@ -36,7 +36,7 @@ export function createMenus(): void {
 export function setupMenuClicks(): void {
   chrome.contextMenus.onClicked.addListener((info) => {
     const text = info.menuItemId === 'add-link' ? (info.linkUrl ?? '') : (info.selectionText ?? '');
-    void addFromMenu(text);
+    inBackground('右クリックメニューからの追加', addFromMenu(text));
   });
 }
 
@@ -52,6 +52,7 @@ async function addFromMenu(text: string): Promise<void> {
     if (r.alreadyQueued) parts.push(`すでにあった ${r.alreadyQueued}件`);
     if (r.sameContent) parts.push(`同じ中身のため省いた ${r.sameContent}件`);
     if (r.failed.length) parts.push(`開けなかった共有 ${r.failed.length}件`);
+    if (r.incomplete.length) parts.push(`一部を読み切れなかった共有 ${r.incomplete.length}件（読めた分を追加）`);
     const { autoStartOnAdd } = await loadSettings();
     if (r.added > 0 && autoStartOnAdd && (await readEngine()).paused) {
       try {

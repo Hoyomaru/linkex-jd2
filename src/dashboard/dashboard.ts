@@ -1,6 +1,6 @@
 import { send } from '../shared/messages';
 import { formatBytes, isFolder, linkexApi, linkexPeek, unwrapFile } from '../shared/linkex-api';
-import type { Settings } from '../shared/settings';
+import { type NumberSettingKey, SETTING_RANGES, type Settings } from '../shared/settings';
 import { parseShareToken } from '../shared/share-url';
 import { setupQueueView } from './queue-view';
 import { setupAccountsView } from './accounts-view';
@@ -73,6 +73,8 @@ function fileRow(name: string, size: string, buttons: HTMLButtonElement[]): HTML
   const tdActions = document.createElement('td');
   tdActions.className = 'actions';
   tdActions.append(...buttons);
+  // 同じ文字のボタンが行ごとに並ぶので、どの行のボタンかを読み上げでも分かるようにする
+  for (const b of buttons) b.setAttribute('aria-label', `${name}：${b.textContent}`);
   tr.append(tdName, tdSize, tdActions);
   return tr;
 }
@@ -105,9 +107,9 @@ async function refreshLinkex() {
   try {
     const [usage, traffic] = await Promise.all([linkexPeek.usage(), linkexPeek.traffic()]);
     $('usage-text').textContent = `${formatBytes(usage.usedSpace)} / ${formatBytes(usage.totalSpace)}`;
-    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace);
+    setMeter($('usage-bar'), usage.usedSpace, usage.totalSpace, '容量の使い具合');
     $('traffic-text').textContent = `${formatBytes(traffic.usedTraffic)} / ${formatBytes(traffic.totalTraffic)}`;
-    setMeter($('traffic-bar'), traffic.usedTraffic, traffic.totalTraffic);
+    setMeter($('traffic-bar'), traffic.usedTraffic, traffic.totalTraffic, '転送量の使い具合');
     queueView.setTraffic(traffic);
     const current = { used: traffic.usedTraffic, total: traffic.totalTraffic };
     const view = await accountsView.refresh(current);
@@ -174,7 +176,9 @@ let formDirty = false;
 form.addEventListener('input', () => (formDirty = true));
 
 /** 範囲の外の数値は丸めて保存するので、丸めたことを知らせる */
-function clampField(form: HTMLFormElement, name: string, label: string, min: number, max: number, adjusted: string[]): number {
+/** 数の欄を範囲（shared/settings.ts の SETTING_RANGES）に丸め、丸めたら欄も書き換えて adjusted に書く */
+function clampField(form: HTMLFormElement, name: NumberSettingKey, label: string, adjusted: string[]): number {
+  const { min, max } = SETTING_RANGES[name];
   const input = form.elements.namedItem(name) as HTMLInputElement;
   const raw = Number(input.value);
   const value = Math.min(max, Math.max(min, Math.floor(Number.isFinite(raw) ? raw : min)));
@@ -187,7 +191,13 @@ function clampField(form: HTMLFormElement, name: string, label: string, min: num
 
 async function loadSettingsIntoForm() {
   const res = await send({ type: 'settings.get' });
-  if (!res.ok) return log(`設定の読み込みに失敗: ${res.error}`);
+  if (!res.ok) {
+    log(`設定の読み込みに失敗: ${res.error}`);
+    const saved = $('settings-saved');
+    saved.textContent = `設定を読み込めませんでした（このページを読み込み直してください）: ${res.error}`;
+    saved.className = 'ng';
+    return;
+  }
   const s = res.data;
   (form.elements.namedItem('jdUrl') as HTMLInputElement).value = s.jdUrl;
   (form.elements.namedItem('downloadDir') as HTMLInputElement).value = s.downloadDir;
@@ -211,12 +221,12 @@ form.addEventListener('submit', async (ev) => {
   const patch: Partial<Settings> = {
     jdUrl: v('jdUrl').value.trim(),
     downloadDir: v('downloadDir').value.trim(),
-    apiIntervalMs: clampField(form, 'apiIntervalMs', 'APIを呼ぶ間隔', 0, Number.MAX_SAFE_INTEGER, adjusted),
-    maxDownloads: clampField(form, 'maxDownloads', 'JD2に渡しておく数', 1, 16, adjusted),
-    parallelItems: clampField(form, 'parallelItems', '同時に処理する数', 1, 6, adjusted),
+    apiIntervalMs: clampField(form, 'apiIntervalMs', 'APIを呼ぶ間隔', adjusted),
+    maxDownloads: clampField(form, 'maxDownloads', 'JD2に渡しておく数', adjusted),
+    parallelItems: clampField(form, 'parallelItems', '同時に処理する数', adjusted),
     directDownload: v('directDownload').checked,
     forceStart: v('forceStart').checked,
-    prefetchItems: clampField(form, 'prefetchItems', '先に保存しておく数', 0, 3, adjusted),
+    prefetchItems: clampField(form, 'prefetchItems', '先に保存しておく数', adjusted),
     cleanupLeftovers: v('cleanupLeftovers').checked,
     notifications: v('notifications').checked,
     notifyEachShare: v('notifyEachShare').checked,
@@ -462,6 +472,7 @@ function renderHashHits() {
     button.type = 'button';
     button.className = 'small';
     button.textContent = '消す';
+    button.setAttribute('aria-label', `${hit.name} の記録を消す`);
     button.title = '記録から消すと、次に同じ中身を追加したときにもう一度ダウンロードします';
     button.addEventListener('click', () => void removeHashRecords([hit.hash], button));
     li.append(name, when, button);

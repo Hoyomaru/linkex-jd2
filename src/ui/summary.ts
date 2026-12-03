@@ -82,9 +82,25 @@ export function renderEstimate(
   els.traffic.textContent = line.text;
 }
 
+/**
+ * 進み具合のバー（.meter の中の div）を書き換える。幅と一緒に、入れ物に読み上げ用の役割と値を付ける
+ * （見た目の幅だけだと、読み上げでは何も伝わらない）。label は何の進み具合か（前に付けたものを使うなら省略）
+ */
+export function setBar(bar: HTMLElement, pct: number, label?: string): void {
+  const value = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+  bar.style.width = `${value}%`;
+  const meter = bar.parentElement;
+  if (!meter) return;
+  meter.setAttribute('role', 'progressbar');
+  meter.setAttribute('aria-valuemin', '0');
+  meter.setAttribute('aria-valuemax', '100');
+  meter.setAttribute('aria-valuenow', String(Math.floor(value)));
+  if (label) meter.setAttribute('aria-label', label);
+}
+
 /** 容量・転送量の使い具合のメーター（8割で注意、使い切りで赤） */
-export function setMeter(bar: HTMLElement, used: number, total: number): void {
+export function setMeter(bar: HTMLElement, used: number, total: number, label?: string): void {
   const ratio = total > 0 ? used / total : 0;
-  bar.style.width = `${Math.min(100, ratio * 100)}%`;
+  setBar(bar, ratio * 100, label);
   bar.parentElement!.className = `meter${ratio >= 1 ? ' ng' : ratio >= 0.8 ? ' warn' : ''}`;
 }

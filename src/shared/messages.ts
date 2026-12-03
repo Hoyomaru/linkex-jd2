@@ -4,7 +4,7 @@ import type { ImportAccountsResult } from '../background/linkex-bridge';
 import { describeError, errorText } from './error-text';
 import type { HashRecords } from './records-io';
 import type { Settings } from './settings';
-import type { WalkedFile } from './walk';
+import type { WalkedFile, WalkTruncated } from './walk';
 
 /** 画面（専用ページ・ポップアップ・共有ページのパネル）から Service Worker へ送るメッセージ */
 export type Request =
@@ -71,7 +71,7 @@ export interface ResponseMap {
   'cdn.probe': { status: number; contentRange: string | null };
   'queue.add': EnqueueResult;
   /** collapseRoot: 共有名の段を飛ばして保存するか（queue.addFiles にそのまま渡す） */
-  'share.walk': { shareName: string; files: WalkedFile[]; collapseRoot: boolean };
+  'share.walk': { shareName: string; files: WalkedFile[]; collapseRoot: boolean; truncated?: WalkTruncated };
   'queue.addFiles': AddFilesResult;
   'dashboard.open': true;
   'events.clear': void;
@@ -140,6 +140,8 @@ export interface EnqueueResult extends AddFilesResult {
   invalid: string[];
   /** 開けなかった共有（error は原因と対処がわかる文） */
   failed: { token: string; error: string }[];
+  /** 大きすぎて一部を読み切れなかった共有（読めた分は追加した。text は知らせる文） */
+  incomplete: { token: string; text: string }[];
   elapsedMs: number;
 }
 

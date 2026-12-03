@@ -28,6 +28,8 @@ export type WalkResult =
       shareName: string;
       files: WalkedFile[];
       requests: number;
+      /** 読み取りの上限を超えて、読み切れなかった分（読み切れたときは無し。shared/walk.ts の WalkTruncated） */
+      truncated?: { deepFolders: number; pagedFolders: number };
       /**
        * フォルダから読んだときだけ：共有のいちばん上がフォルダ1つだけ（ファイルなし）なら true。
        * 共有名の段を飛ばして保存するかを、共有全体のときと同じにそろえるために使う
@@ -52,9 +54,19 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         ...Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).map((s) => s.src),
         ...performance.getEntriesByType('resource').map((e) => e.name),
       ];
+      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
+      const fromLinkex = (u: string) => {
+        try {
+          const url = new URL(u);
+          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
+        } catch {
+          return false;
+        }
+      };
+      const linkexSources = sources.filter(fromLinkex);
       const src =
-        sources.find((s) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s)) ??
-        sources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
+        linkexSources.find((s) => /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s)) ??
+        linkexSources.find((s) => /\/landing\/assets\/js\/index-[^/]+\.js(\?.*)?$/.test(s));
       if (!src) return { ok: false, error: 'index_not_found' };
       const mod: Record<string, unknown> = await import(/* @vite-ignore */ src);
       const client = Object.values(mod).find(
@@ -78,13 +90,15 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
     page.__linkexJd2WalkProgress ??= {};
     const progressStore = page.__linkexJd2WalkProgress as Record<string, any>;
     const progress = { files: 0, bytes: 0, folders: 0, requests: 0, waitSec: 0, done: false };
-    progressStore[token] = progress;
+    // 共有全体とその中のフォルダは別々に持つ（shared/walk.ts の walkKey と同じ決まり）
+    const walkKey = [token, ...path].join('\u0000');
+    progressStore[walkKey] = progress;
     // 呼び出し側があきらめて別の場所で読み直したら、ここでの読み込みは止める
     // （止めないと、凍結が解けたときに続きを読み、同じ共有を二重に読んでページが重くなる）
     const startedAt = Date.now();
     page.__linkexJd2WalkCancel ??= {};
     const cancelStore = page.__linkexJd2WalkCancel as Record<string, number>;
-    const cancelled = () => (cancelStore[token] ?? 0) > startedAt;
+    const cancelled = () => (cancelStore[walkKey] ?? 0) > startedAt;
 
     // すべての通信をまとめて concurrency 本までに抑える
     let running = 0;
@@ -179,6 +193,11 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         need_parents: false,
       });
 
+    // 上限（shared/walk.ts の WALK_MAX_DEPTH・WALK_MAX_PAGES と同じ値）を超えて読まなかった分。黙って捨てず、呼び出し側に知らせる
+    const MAX_DEPTH = 30;
+    const MAX_PAGES = 500;
+    const truncated = { deepFolders: 0, pagedFolders: 0 };
+
     /** 1ページ分を、そのフォルダのファイルとサブフォルダに分ける */
     const split = (job: Job, data: any) => {
       const list: any[] = Array.isArray(data?.list) ? data.list : [];
@@ -190,8 +209,9 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         const t = String(f.type ?? f.fileType ?? '').toLowerCase();
         const folder = t === 'folder' || t === 'dir' || f.isDir === true || f.isFolder === true;
         if (folder) {
-          if (job.depth < 30)
+          if (job.depth < MAX_DEPTH)
             subs.push({ id: String(f.id), folders: [...job.folders, String(f.name ?? '')], depth: job.depth + 1 });
+          else truncated.deepFolders++;
         } else {
           // 一覧の size は実際の中身とずれていることがある。サムネイルのURL（…/<md5>/<実サイズ>）に
           // 本当のサイズと中身のハッシュが入っているので、取れればそちらを使う
@@ -222,7 +242,10 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       const pages = [split(job, first)];
       const pg = first?.pagination;
       // 総ページ数の見込み。分かれば2ページ目以降をまとめて並行に読む
-      const guess = Math.min(500, Number(pg?.totalPages) || (Number(pg?.total) ? Math.ceil(Number(pg.total) / PAGE_SIZE) : 1));
+      const guess = Math.min(
+        MAX_PAGES,
+        Number(pg?.totalPages) || (Number(pg?.total) ? Math.ceil(Number(pg.total) / PAGE_SIZE) : 1),
+      );
       let lastData = first;
       if (guess > 1) {
         const rest = await Promise.all(Array.from({ length: guess - 1 }, (_, i) => fetchPage(job, i + 2)));
@@ -230,13 +253,16 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
         lastData = rest[rest.length - 1];
       }
       // 見込みが外れていても取りこぼさないよう、次があるあいだは1ページずつ続ける
-      for (let page = pages.length + 1; page <= 500; page++) {
+      const hasMore = () => {
         const last = pages[pages.length - 1];
-        const hasNext = lastData?.pagination?.hasNext ?? last.count >= PAGE_SIZE;
-        if (!hasNext || last.count === 0) break;
+        return (lastData?.pagination?.hasNext ?? last.count >= PAGE_SIZE) && last.count > 0;
+      };
+      for (let page = pages.length + 1; page <= MAX_PAGES; page++) {
+        if (!hasMore()) break;
         lastData = await fetchPage(job, page);
         pages.push(split(job, lastData));
       }
+      if (pages.length >= MAX_PAGES && hasMore()) truncated.pagedFolders++;
       const subs = pages.flatMap((p) => p.subs);
       const children = await Promise.all(subs.map(walk));
       return [...pages.flatMap((p) => p.own), ...children.flat()];
@@ -291,7 +317,14 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
       progress.done = true;
     }
 
-    return { ok: true, shareName, files, requests, ...(collapseRoot === undefined ? {} : { collapseRoot }) };
+    return {
+      ok: true,
+      shareName,
+      files,
+      requests,
+      ...(truncated.deepFolders || truncated.pagedFolders ? { truncated } : {}),
+      ...(collapseRoot === undefined ? {} : { collapseRoot }),
+    };
   } catch (e: any) {
     let detail: unknown = null;
     try {
@@ -303,11 +336,14 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
   }
 }
 
-/** linkexBridgeWalkShare で読んでいる最中の共有を止める（ページ内で実行。外の変数を参照してはいけない） */
-export function linkexBridgeCancelWalk(token: string): void {
+/**
+ * linkexBridgeWalkShare で読んでいる最中の共有（path があればその中のフォルダ）を止める。
+ * ページ内で実行するので、外の変数を参照してはいけない（キーは shared/walk.ts の walkKey と同じ決まり）
+ */
+export function linkexBridgeCancelWalk(token: string, path: string[] = []): void {
   const page = window as any;
   page.__linkexJd2WalkCancel ??= {};
-  page.__linkexJd2WalkCancel[token] = Date.now();
+  page.__linkexJd2WalkCancel[[token, ...path].join('\u0000')] = Date.now();
 }
 
 export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult> {
@@ -328,14 +364,23 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       void navigator.locks.request('linkex-jd2-keep-alive', () => new Promise<void>(() => undefined));
     }
     if (!w.__linkexJd2Client) {
+      // Linkex の出どころのスクリプトだけを使う（shared/linkex-origin.ts と同じ決まり。ここでは外の関数を使えない）
+      const fromLinkex = (u: string) => {
+        try {
+          const url = new URL(u);
+          return url.protocol === 'https:' && /^(www\.)?(linkex\.io|l2e\.click)$/.test(url.hostname);
+        } catch {
+          return false;
+        }
+      };
       const pattern = /\/drive\/assets\/js\/index-[^/]+\.js(\?.*)?$/;
       const fromScripts = Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
         .map((s) => s.src)
-        .find((src) => pattern.test(src));
+        .find((src) => fromLinkex(src) && pattern.test(src));
       const fromResources = performance
         .getEntriesByType('resource')
         .map((e) => e.name)
-        .find((name) => pattern.test(name));
+        .find((name) => fromLinkex(name) && pattern.test(name));
       const src = fromScripts ?? fromResources;
       if (!src) return { ok: false, error: 'index_not_found' };
 
@@ -363,13 +408,25 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
     return { ok: true, data: toPlain(res) };
   } catch (e: any) {
     // 失敗の理由がログイン切れかを見分けるため、ログイン情報の入れ物を拾う（判定は Service Worker 側）。
-    // トークンの中身は外に出さないよう、空でなければ "x" に伏せる
+    // 判定に要るのは「トークンが空でないか」だけなので、値はすべて伏せ、形（キーの並び）と空かどうかだけを返す
+    // （トークンの名前の付け方が変わっても、メールなどのプロフィールも、ページの外に出さない）
+    const scrub = (v: unknown, depth: number): unknown => {
+      if (typeof v === 'string') return v ? 'x' : '';
+      if (!v || typeof v !== 'object' || depth > 8) return null;
+      if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1));
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, depth + 1)]));
+    };
     const authEntries: [string, string][] = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i) ?? '';
         if (!/credential|user_cache/i.test(key)) continue;
-        const value = (localStorage.getItem(key) ?? '').replace(/("[A-Za-z]*[Tt]oken"\s*:\s*")[^"]+"/g, '$1x"');
+        let value = '';
+        try {
+          value = JSON.stringify(scrub(JSON.parse(localStorage.getItem(key) ?? ''), 0));
+        } catch {
+          // 読めない形は空にする（中身を出さない。判定では「分からない」になる）
+        }
         authEntries.push([key, value]);
       }
     } catch {

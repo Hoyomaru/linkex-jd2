@@ -9,6 +9,7 @@ import {
 } from '../background/linkex-bridge';
 import { accountTraffic, findDriveClient, refreshAccount } from './account-ops';
 import { isOwnExtensionParent, PARENT_ID_ATTR } from '../shared/frame-parent';
+import { walkKey } from '../shared/walk';
 import { errorText } from '../shared/error-text';
 
 /**
@@ -20,9 +21,9 @@ export type FrameRequest =
   | { kind: 'ping' }
   | { kind: 'call'; req: BridgeRequest }
   | { kind: 'walk'; token: string; concurrency: number; path?: string[] }
-  | { kind: 'progress'; token: string }
+  | { kind: 'progress'; token: string; path?: string[] }
   /** 読んでいる最中の共有を止める（あきらめて別の場所で読み直すとき） */
-  | { kind: 'cancelWalk'; token: string }
+  | { kind: 'cancelWalk'; token: string; path?: string[] }
   | { kind: 'diag'; since: number }
   /** Web版に覚えさせてあるアカウントの一覧（トークンは返さない） */
   | { kind: 'accounts' }
@@ -104,7 +105,7 @@ async function handle(body: FrameRequest): Promise<unknown> {
     case 'walk':
       return linkexBridgeWalkShare(body.token, body.concurrency, body.path ?? []);
     case 'cancelWalk':
-      linkexBridgeCancelWalk(body.token);
+      linkexBridgeCancelWalk(body.token, body.path ?? []);
       return { ok: true };
     case 'accounts':
       return linkexReadAccounts();
@@ -122,7 +123,7 @@ async function handle(body: FrameRequest): Promise<unknown> {
       return client ? accountTraffic(body.uid, client) : undefined;
     }
     case 'progress': {
-      const p = (window as any).__linkexJd2WalkProgress?.[body.token];
+      const p = (window as any).__linkexJd2WalkProgress?.[walkKey(body.token, body.path)];
       return p && !p.done ? { files: p.files, bytes: p.bytes, folders: p.folders, waitSec: p.waitSec ?? 0 } : null;
     }
   }

@@ -4,6 +4,7 @@
  * 固定タブの代わりに、ページ自身に署名とログイン情報を付けさせるための場所。
  */
 import { FRAME_RELOADED } from '../shared/linkex-transient';
+import { fromExtensionContext } from '../shared/message-guard';
 
 const FRAME_ORIGIN = 'https://www.linkex.io';
 const DRIVE_URL = `${FRAME_ORIGIN}/drive/all`;
@@ -25,22 +26,39 @@ function makeFrame(): HTMLIFrameElement {
 let iframe = makeFrame();
 
 let nextId = 1;
-const pending = new Map<number, (result: unknown) => void>();
+/**
+ * 返事を待っている呼び出し（ID → 返事を返す関数と頼んだ時刻）。Service Worker は時間切れ（長くても30秒）で諦めるので、
+ * 埋め込みから返事が来ないまま残ったものは、PENDING_MAX_MS で捨てる（残し続けると、長く動かすほど溜まる）
+ */
+const pending = new Map<number, { resolve: (result: unknown) => void; at: number }>();
+const PENDING_MAX_MS = 5 * 60_000;
+
+function dropStale(now: number): void {
+  for (const [id, p] of pending) {
+    if (now - p.at < PENDING_MAX_MS) continue;
+    p.resolve(undefined);
+    pending.delete(id);
+  }
+}
+
+const self = { id: chrome.runtime.id, pageOrigin: chrome.runtime.getURL('') };
 
 window.addEventListener('message', (ev: MessageEvent) => {
   if (ev.origin !== FRAME_ORIGIN || ev.source !== iframe.contentWindow) return;
   const msg = ev.data as { __linkexJd2?: string; id?: number; result?: unknown } | null;
   if (msg?.__linkexJd2 !== 'res' || typeof msg.id !== 'number') return;
-  pending.get(msg.id)?.(msg.result);
+  pending.get(msg.id)?.resolve(msg.result);
   pending.delete(msg.id);
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // ほかの画面から Service Worker 宛てに送られたメッセージも届くので、自分宛てのものだけ扱う
   if (message?.target !== 'linkex-frame') return false;
+  // 頼むのは Service Worker だけ。タブや埋め込みの中のコンテンツスクリプトからの頼みは受けない
+  if (!fromExtensionContext(sender, self)) return false;
   if (message.kind === 'reload') {
     // 返事を待っている呼び出しは、作り直しで切れたと返す（Service Worker 側で返事がなかったのと同じに扱う）
-    for (const resolve of pending.values()) resolve({ ok: false, error: FRAME_RELOADED });
+    for (const p of pending.values()) p.resolve({ ok: false, error: FRAME_RELOADED });
     pending.clear();
     iframe.remove();
     iframe = makeFrame();
@@ -55,8 +73,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse(undefined);
     return false;
   }
+  dropStale(Date.now());
   const id = nextId++;
-  pending.set(id, sendResponse);
+  pending.set(id, { resolve: sendResponse, at: Date.now() });
   iframe.contentWindow?.postMessage({ __linkexJd2: 'req', id, body: message.body }, FRAME_ORIGIN);
   return true; // 非同期で応答する（返事がなければ Service Worker 側の時間切れで諦める）
 });

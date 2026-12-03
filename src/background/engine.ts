@@ -52,6 +52,7 @@ import {
 import { nextResume, pickNextAccount, RECHECK_MS } from '../shared/accounts';
 import { notify } from './notify';
 import {
+  inBackground,
   logEvent,
   mutateQueue,
   readEngine,
@@ -115,11 +116,17 @@ export function kick(): void {
         (cur) => !cur.paused,
       ).catch(() => undefined);
     })
-    .finally(async () => {
+    .finally(() => {
       loopRunning = false;
       // ループが終わる直前に「開始」が押されていたら、ここで動かし直す
-      // （失敗で止まったときは、すぐに繰り返さず1分ごとの見回りに任せる）
-      if (!failed && !(await readEngine()).paused) kick();
+      // （失敗で止まったときは、すぐに繰り返さず1分ごとの見回りに任せる。状態を読めなかったときも同じ）
+      if (failed) return;
+      inBackground(
+        '処理の続き',
+        readEngine().then((engine) => {
+          if (!engine.paused) kick();
+        }),
+      );
     });
 }
 
@@ -426,7 +433,7 @@ async function trafficExhausted(startBytes: number): Promise<boolean> {
   }
   try {
     const t = await api.traffic();
-    void noteTraffic(t);
+    inBackground('転送量の記録', noteTraffic(t));
     // 上限なし扱いのアカウント（usedTraffic が負）や、上限が分からないときは尽きない扱い
     const limited = t.usedTraffic >= 0 && t.totalTraffic > 0;
     const left = limited ? t.totalTraffic - t.usedTraffic : Infinity;
