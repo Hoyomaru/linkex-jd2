@@ -243,3 +243,57 @@ test('一時的な失敗: ほかは通っているのにこの件だけ長く続
   });
   assert.equal(o.kind, 'giveUp');
 });
+
+// ---------- 担当の書き込みと、切り替えの片付けが重なったとき ----------
+
+test('切り替えの片付けで戻した件には、戻した印（resetAt）を付ける', async () => {
+  const { resetAfterSwitch } = await import('../src/shared/scheduler.ts');
+  assert.equal(resetAfterSwitch(item({ state: 'copied', destFileId: 'c1' }), 5_000).resetAt, 5_000);
+  assert.equal(resetAfterSwitch(item({ state: 'deleting', destFileId: 'c1', jdId: 'j1' }), 6_000).resetAt, 6_000);
+});
+
+test('担当が段階を進めている間に戻された件か（担当自身の書き込みでは戻されたことにならない）', async () => {
+  const { resetSince } = await import('../src/shared/item-transitions.ts');
+  const snapshot = item({ state: 'pending' });
+  // 担当が保存を始めた（自分で書き換えた）だけなら、戻されていない
+  assert.equal(resetSince(snapshot, item({ state: 'copying', copyStartedAt: 1 })), false);
+  // 片付けで戻された
+  assert.equal(resetSince(snapshot, item({ state: 'pending', resetAt: 2 })), true);
+  // 一覧から外された
+  assert.equal(resetSince(snapshot, undefined), true);
+});
+
+test('JD2 に渡した後: 段階がそのままなら、保存経由はコピーの削除へ、直接は見届けへ', async () => {
+  const { handedPatch } = await import('../src/shared/item-transitions.ts');
+  const handed = { jdId: 'j1', hash: 'h', fileSize: 10 };
+  const copied = item({ state: 'copied', destFileId: 'c1', beforeIds: [], handing: { url: 'u', hash: 'h' } });
+  assert.deepEqual(handedPatch(copied, copied, handed), {
+    state: 'deleting',
+    jdId: 'j1',
+    hash: 'h',
+    fileSize: 10,
+    handing: undefined,
+    note: undefined,
+  });
+  const direct = item({ state: 'pending', handing: { url: 'u', hash: 'h' } });
+  assert.equal(handedPatch(direct, direct, handed)?.state, 'downloading');
+  assert.equal(handedPatch(direct, direct, handed)?.error, undefined);
+});
+
+test('JD2 に渡した後: 渡している間に切り替えの片付けで戻されていたら、削除には進まず見届ける（取り直さない）', async () => {
+  const { resetAfterSwitch } = await import('../src/shared/scheduler.ts');
+  const { handedPatch } = await import('../src/shared/item-transitions.ts');
+  const copied = item({ state: 'copied', destFileId: 'c1', beforeIds: [], handing: { url: 'u', hash: 'h' } });
+  const reset = { ...copied, ...resetAfterSwitch(copied, 9) };
+  const p = handedPatch(copied, reset, { jdId: 'j1', hash: 'h', fileSize: 10 });
+  assert.equal(p?.state, 'downloading');
+  assert.equal(p?.jdId, 'j1');
+  // 前のアカウントのコピーは、片付けで印が外れている（消しに行かない）
+  assert.equal({ ...reset, ...p }.destFileId, undefined);
+});
+
+test('JD2 に渡した後: 渡している間に一覧から外されていたら、書かない', async () => {
+  const { handedPatch } = await import('../src/shared/item-transitions.ts');
+  const direct = item({ state: 'pending' });
+  assert.equal(handedPatch(direct, undefined, { jdId: 'j1', hash: null, fileSize: undefined }), null);
+});

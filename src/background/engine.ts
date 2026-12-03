@@ -51,7 +51,16 @@ import {
 } from './linkex-accounts';
 import { nextResume, pickNextAccount, RECHECK_MS } from '../shared/accounts';
 import { notify } from './notify';
-import { logEvent, readEngine, readQueue, updateItem, writeEngine } from './store';
+import {
+  logEvent,
+  mutateQueue,
+  readEngine,
+  readQueue,
+  updateIfNotReset,
+  updateIfSameStage,
+  updateItem,
+  writeEngine,
+} from './store';
 
 /** JD2 の完了を取り込む間隔（JD2 の一覧は全件で返ってくるので、毎周は取らない） */
 const DOWNLOADS_REFRESH_MS = 3_000;
@@ -445,7 +454,7 @@ async function processItem(item: QueueItem): Promise<void> {
       case 'copied':
         // アカウントを切り替える前は、コピーを消して待機中に戻す（新しいアカウントで取り直す）
         if (requeueBeforeSwitch(item, runtime.switching)) {
-          await updateItem(item.id, { state: 'deleting', requeueAfterDelete: true, note: SWITCH_CLEANUP_NOTE });
+          await updateIfSameStage(item, { state: 'deleting', requeueAfterDelete: true, note: SWITCH_CLEANUP_NOTE });
           return;
         }
         // 転送量の上限待ちのあいだは URL を発行しない（断られるだけなので、コピーは置いたまま待つ）
@@ -500,7 +509,7 @@ function failureKind(e: unknown): FailureKind {
  */
 async function onDiskFull(item: QueueItem): Promise<void> {
   if (await largerThanStorage(item)) {
-    await updateItem(item.id, {
+    await updateIfNotReset(item, {
       state: 'error',
       error: `ファイルが容量の上限より大きいため保存できません（${formatBytes(item.size)}）`,
     });
@@ -508,7 +517,7 @@ async function onDiskFull(item: QueueItem): Promise<void> {
     return;
   }
   // しばらく新しい件を始めず、空き容量を調べ直してから続ける
-  await updateItem(item.id, { state: 'pending', note: '容量の空き待ち' });
+  await updateIfNotReset(item, { state: 'pending', note: '容量の空き待ち' });
   await logEvent('warn', `容量が足りないため待機: ${item.name}`);
   runtime.capacityWaitUntil = Date.now() + CAPACITY_WAIT_MS;
   runtime.budget = null;
@@ -572,7 +581,7 @@ async function onTrafficLimit(item: QueueItem): Promise<void> {
 
 /** 切り替える前にコピーが見つからなかった。新しいアカウントで取り直す（前のアカウントにコピーが残ることがある） */
 async function requeueForSwitch(item: QueueItem, e: unknown): Promise<void> {
-  await updateItem(item.id, requeueForSwitchPatch());
+  if (!(await updateIfNotReset(item, requeueForSwitchPatch()))) return;
   await logEvent(
     'warn',
     `アカウントを切り替える前に、保存したコピーが見つかりませんでした（前のアカウントに残る場合があります）: ${item.name} — ${errorText(e)}`,
@@ -596,7 +605,8 @@ const MAX_DELETE_ATTEMPTS = 5;
 /** 件ごとに数える失敗。書き換えの決まりは shared/item-transitions.ts の failOutcome */
 async function fail(item: QueueItem, message: string): Promise<void> {
   const outcome = failOutcome(item, message, MAX_ATTEMPTS, MAX_DELETE_ATTEMPTS);
-  await updateItem(item.id, outcome.patch);
+  // 段階の途中で切り替えの片付けに戻された・外された件は、片付けの結果を上書きしない（失敗にも数えない）
+  if (!(await updateIfNotReset(item, outcome.patch))) return;
   await logEvent(outcome.level, outcome.log);
   if (outcome.pause) await sleep(2_000);
 }
@@ -735,12 +745,21 @@ async function maybeResume(): Promise<void> {
  * （新しいアカウントでは使えないため。JD2 に渡し済みの件は見届けを続け、それ以外は新しいアカウントで取り直す）
  */
 async function releaseOldCopies(why: string): Promise<void> {
-  const leftovers = (await readQueue()).filter((i) => IN_STORAGE_STATES.includes(i.state));
-  for (const i of leftovers) await updateItem(i.id, resetAfterSwitch(i));
-  if (leftovers.length > 0) {
+  // 読んでから書くまでに担当が段階を進めても取りこぼさないよう、書く直前の件で決めて1回で書く
+  const now = Date.now();
+  const released = await mutateQueue((items) => {
+    let n = 0;
+    for (const i of items) {
+      if (!IN_STORAGE_STATES.includes(i.state)) continue;
+      Object.assign(i, resetAfterSwitch(i, now), { updatedAt: now });
+      n++;
+    }
+    return n;
+  });
+  if (released > 0) {
     await logEvent(
       'warn',
-      `${why} ${leftovers.length}件は、前のアカウントにコピーが残っている場合があります（新しいアカウントで取り直します）`,
+      `${why} ${released}件は、前のアカウントにコピーが残っている場合があります（新しいアカウントで取り直します）`,
     );
   }
 }

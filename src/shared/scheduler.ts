@@ -154,8 +154,9 @@ export function pickLeftovers<T extends { id: unknown }>(files: T[], claimed: Se
  * 前のアカウントのコピーは新しいアカウントでは使えないので、コピーの印を外す。
  * JD2 に渡し済みならダウンロード中に、それ以外は待機中に戻す（試した回数は変えない）
  */
-export function resetAfterSwitch(item: QueueItem): Pick<QueueItem, 'state'> & Partial<QueueItem> {
+export function resetAfterSwitch(item: QueueItem, now = Date.now()): Pick<QueueItem, 'state'> & Partial<QueueItem> {
   const copy = {
+    resetAt: now,
     destFileId: undefined,
     beforeIds: undefined,
     copyUid: undefined,

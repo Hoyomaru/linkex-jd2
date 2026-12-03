@@ -160,6 +160,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - **Service Worker**（`src/background/`）が全体の指示役です。タブの中ではタイマーを回さないので、タブが裏に回っても止まりません
   - `engine.ts`：全体の指示役（次の件を選んで担当を付ける・失敗の数え方・全体の一時停止）
   - `engine-steps.ts`：1件ごとの段階（保存せずに取る / 保存 → コピー探し → URL → JD2 → 完全削除）
+  - 1件の書き換えの決まり（失敗の数え方・失敗の振り分け・再試行・外す・JD2 に渡した後）は `src/shared/item-transitions.ts` に純粋な関数として置き、テストで確かめています。担当が段階の結果を書くときは、段階を進めている間にアカウント切り替えの片付けで戻されていないか（`resetAt`）を確かめてから書きます（`store.ts` の `updateIfSameStage`・`updateIfNotReset`）
   - `jd-monitor.ts`：JD2での完了の見届け（完了・失敗・進まない件）。1件ごとの決め方は `src/shared/jd-watch.ts`
   - `engine-runtime.ts`：上の3つで分け合う実行中の状態（「開始」で消すもの）
   - `enqueue.ts`：共有の中身を読んでキューに追加（同じ中身を省く・名前をずらす決め方は `src/shared/queue-add.ts`）

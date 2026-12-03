@@ -228,3 +228,32 @@ export function transientOutcome(input: TransientInput): TransientOutcome {
   if (now - downSince >= input.downLimitMs) return { kind: 'stopAll' };
   return { kind: 'wait', since: step.since, downSince, startedDown };
 }
+
+/**
+ * 担当が段階を進めている間に、担当の外から件が戻された（切り替えの片付け）・一覧から外されたか。
+ * snapshot は担当が段階を始めたときの件、current は書く直前の件。担当自身の書き込みでは変わらない印で見る
+ */
+export function resetSince(snapshot: QueueItem, current: QueueItem | undefined): boolean {
+  return current === undefined || current.resetAt !== snapshot.resetAt;
+}
+
+/** JD2 に渡している間に切り替えの片付けで戻されていた件のメモ */
+export const HANDED_AFTER_RESET_NOTE = 'アカウントの切り替えと重なりました（JD2に渡したので、そのまま見届けます）';
+
+/**
+ * JD2 に渡し終えた件の書き換え。一覧から外されていたら null（書かない）。
+ * 段階がそのままなら、保存経由の件はコピーの削除へ、直接の件は見届けへ進める。
+ * 渡している間に切り替えの片付けで戻されていたら、JD2 には入っているので見届けへ進める
+ * （コピーの印は片付けで外れているので消しに行かない。待機中のままにすると、もう一度 JD2 に渡してしまう）
+ */
+export function handedPatch(
+  snapshot: QueueItem,
+  current: QueueItem | undefined,
+  handed: { jdId: string; hash: string | null; fileSize: number | undefined },
+): Partial<QueueItem> | null {
+  if (!current) return null;
+  const base = { jdId: handed.jdId, hash: handed.hash, fileSize: handed.fileSize, handing: undefined };
+  if (resetSince(snapshot, current)) return { ...base, state: 'downloading', note: HANDED_AFTER_RESET_NOTE };
+  if (snapshot.destFileId) return { ...base, state: 'deleting', note: undefined };
+  return { ...base, state: 'downloading', note: undefined, error: undefined };
+}

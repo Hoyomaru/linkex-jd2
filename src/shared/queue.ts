@@ -84,6 +84,11 @@ export interface QueueItem {
    * （消し終えたら件ごと外す。外したままだとコピーの持ち主がいなくなり、容量を食い続けるため）
    */
   removeAfterDelete?: boolean;
+  /**
+   * アカウント切り替えの片付けなど、担当の外から段階を戻した時刻。担当は、段階を進めている間にこれが変わっていたら
+   * 結果を書かない（古い段階の続きとして書くと、片付けた結果を上書きしてしまう）
+   */
+  resetAt?: number;
   totalLength?: number;
   completedLength?: number;
   note?: string;
