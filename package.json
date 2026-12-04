@@ -22,9 +22,9 @@
     "check": "biome ci"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.10",
     "@types/chrome": "^0.3.7",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.4.1"
   }
 }
