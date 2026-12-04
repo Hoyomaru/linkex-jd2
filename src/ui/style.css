@@ -119,11 +119,11 @@ button {
   color: var(--text);
   cursor: pointer;
 }
-button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: default; }
+button:hover:not(:disabled) { border-color: var(--accent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.primary:disabled { opacity: 1; background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 button.danger { color: var(--danger); border-color: var(--danger); }
 button.armed, button.armed:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 button.small { min-height: 28px; padding: 3px 10px; font-size: var(--fs-s); }
@@ -197,6 +197,7 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { font-weight: 600; color: var(--muted); font-size: 12px; }
 td.actions { white-space: nowrap; text-align: right; }
+/* biome-ignore lint/style/noDescendingSpecificity: 表の中のボタンの間隔だけを足す（上の button の規則と同じ性質は書かないので、順番に関係なく効く） */
 td.actions button { margin-left: 4px; }
 
 .brand { display: inline-flex; align-items: center; gap: 8px; }
@@ -226,10 +227,10 @@ td.actions button { margin-left: 4px; }
 .estimate.ok { background: var(--ok-soft); }
 .estimate-main { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
 .estimate-sub { font-size: 12px; margin-top: 2px; }
+.estimate-sub:empty { display: none; }
 .estimate.warn .estimate-sub { color: var(--warn); }
 .estimate.ok .estimate-sub { color: var(--ok); }
 .estimate.ok .estimate-main { color: var(--ok); }
-.estimate-sub:empty { display: none; }
 
 /* 開始・一時停止の印 */
 button.big { padding: 7px 14px; font-weight: 600; }

@@ -11,6 +11,7 @@ import {
   hasWaiting,
   IN_STORAGE_STATES,
   ITEM_TRANSIENT_LIMIT_MS,
+  loopWaitMs,
   mayFinish,
   pickLeftovers,
   pickStarts,
@@ -35,11 +36,11 @@ import {
   LinkexTransientError,
 } from './api';
 import { IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
-import { resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
+import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
-import { LinkexLoginError, takeFrozenReloads } from './linkex-tab';
-import { refreshFrame } from './linkex-frame';
+import { closeOwnLinkexTab, LinkexLoginError, linkexIdle, takeFrozenReloads } from './linkex-tab';
+import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
 import {
   accountName,
   loadRecords,
@@ -55,6 +56,8 @@ import {
   inBackground,
   logEvent,
   mutateQueue,
+  nextEngineChange,
+  nextQueueChange,
   readEngine,
   readQueue,
   updateIfNotReset,
@@ -184,6 +187,8 @@ async function runLoop(): Promise<void> {
     const downloading = items.filter((i) => i.state === 'downloading').length;
     const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state));
     const waiting = items.filter((i) => i.state === 'pending' || i.state === 'retry');
+    // 外された件・終わった件・失敗した件の、段階ごとの記録を捨てる（再試行で戻った件は記録をやり直す）
+    forgetStepRecords(new Set(items.filter((i) => !FINISHED_STATES.includes(i.state) && i.state !== 'error').map((i) => i.id)));
 
     if (workers.size === 0 && prep.length === 0 && waiting.length === 0 && downloading === 0) {
       runtime.openShares.clear();
@@ -264,8 +269,21 @@ async function runLoop(): Promise<void> {
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;
     await writeEngine(state, (cur) => !cur.paused);
-    // 担当が1つ終わったら、すぐ次の件を割り当てる
-    await Promise.race([sleep(IDLE_WAIT_MS), ...workers.values()]);
+    // 担当が1つ終わったら、すぐ次の件を割り当てる。待っているだけなら間隔を延ばし、
+    // その間に一時停止・開始・追加・外す（キューの変化）があれば待たずに起きる
+    // （担当が動いている間は担当自身が書くたびに起きてしまうので、キューの変化では起きない）
+    const waitMs = loopWaitMs({
+      working: workers.size,
+      downloading,
+      now: Date.now(),
+      wakeAt: [runtime.trafficWaitUntil, runtime.capacityWaitUntil],
+    });
+    await Promise.race([
+      sleep(waitMs),
+      nextEngineChange(),
+      ...(workers.size === 0 ? [nextQueueChange()] : []),
+      ...workers.values(),
+    ]);
   }
 }
 
@@ -355,7 +373,21 @@ async function finish(items: QueueItem[], decidedAt: number): Promise<boolean> {
     errors ? `終わりました（失敗 ${errors}件）` : 'すべて終わりました',
     `完了 ${done}件${errors ? `・失敗 ${errors}件。専用ページで再試行できます` : ''}`,
   );
+  inBackground('裏のページ・固定タブを閉じる', releaseLinkexPages());
   return true;
+}
+
+/**
+ * すべて終わったら、Linkex のドライブを開いている裏のページと、自分で開いた固定タブを閉じる
+ * （開いたままだと、その分メモリを使い続ける。次に使うときに開き直す）。使っている最中なら閉じない
+ */
+async function releaseLinkexPages(): Promise<void> {
+  if (!linkexIdle()) return;
+  const closed: string[] = [];
+  if (await closeFrameIfIdle()) closed.push('裏の埋め込みページ');
+  if (await closeOwnLinkexTab()) closed.push('固定タブ');
+  if (closed.length)
+    await logEvent('info', `すべて終わったので、Linkexの${closed.join('と')}を閉じました（次に使うときに開き直します）`);
 }
 
 /**

@@ -262,3 +262,22 @@ export function mayFinish(engine: { paused: boolean; updatedAt: number }, decide
 export function hasWaiting(items: QueueItem[]): boolean {
   return items.some((i) => WAITING_STATES.includes(i.state));
 }
+
+/** 担当が動いている間の周回の間隔（担当が終われば、待たずに次を割り当てる） */
+export const LOOP_BUSY_MS = 1_000;
+/** ダウンロードを見届けているだけの間の周回の間隔（JD2 の様子を取り込む間隔と同じ） */
+export const LOOP_WATCH_MS = 3_000;
+/** 転送量・容量の空きを待っているだけの間の周回の間隔の上限 */
+export const LOOP_IDLE_MS = 10_000;
+
+/**
+ * 指示役が次の周回まで待つ時間。担当が動いていれば短く、待っているだけなら長めにする
+ * （毎秒キュー全体を読み直すのは重い）。キューや全体の状態が変われば、待ち時間の途中でも起きる
+ */
+export function loopWaitMs(s: { working: number; downloading: number; now: number; wakeAt: number[] }): number {
+  if (s.working > 0) return LOOP_BUSY_MS;
+  if (s.downloading > 0) return LOOP_WATCH_MS;
+  // 待っている理由が解ける時刻（転送量・容量の待ちの終わり）が近ければ、そこで起きる
+  const soonest = Math.min(LOOP_IDLE_MS, ...s.wakeAt.filter((t) => t > s.now).map((t) => t - s.now));
+  return Math.max(LOOP_BUSY_MS, soonest);
+}

@@ -18,6 +18,8 @@ import { bytesText, countText, etaText, leftText, overviewOf, percentHtml, rende
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { ArmedKeys, secondPress } from '../ui/confirm';
 import { downloadText } from '../ui/download';
+import { el, meter, reconcile } from '../ui/dom';
+import { createDisclosure, type Disclosure } from '../ui/disclosure';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
 import { errorText } from '../shared/error-text';
@@ -31,13 +33,6 @@ const ORDER: Record<QueueGroup, number> = { active: 0, error: 1, waiting: 2, don
 /** 1つの共有の中で、最初に表示する件数（多すぎると重くなるため） */
 const PAGE_SIZE = 100;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (className) e.className = className;
-  if (text) e.textContent = text;
-  return e;
-}
-
 export function setupQueueView(log: (label: string, value?: unknown) => void) {
   let items: QueueItem[] = [];
   let engine: EngineState | undefined;
@@ -47,12 +42,18 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
   let filter: Filter = 'all';
   let search = '';
   let eventLevel: 'all' | 'problem' = 'all';
-  /** 共有ごとの開閉（ユーザーが触ったものだけ覚える） */
+  /** 共有ごとの開閉（利用者が開け閉めしたものだけ覚える。覚えていなければ、終わっていない共有を開く） */
   const openState = new Map<string, boolean>();
+  /** 検索している間の開閉（検索中は全部開いて出す。検索の文字を変えたら忘れる） */
+  const searchOpen = new Map<string, boolean>();
   /** 共有ごとの表示件数 */
   const limits = new Map<string, number>();
   /** ダウンロード中の行。速度などをその場で書き換えるために持っておく */
   let liveRows = new Map<string, { bar: HTMLDivElement; text: HTMLDivElement }>();
+  /** 行の要素 → ダウンロード中の表示の部品（使い回した行からも liveRows を作り直せるように） */
+  const liveOfRow = new WeakMap<HTMLElement, { jdId: string; bar: HTMLDivElement; text: HTMLDivElement }>();
+  /** 共有の要素 → 開閉の部品 */
+  const groupOf = new WeakMap<HTMLElement, Disclosure>();
 
   /** 画面上部のお知らせ（失敗したときに出す。閉じるまで残す） */
   const notice = $('notice');
@@ -66,13 +67,8 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
    * ボタンを押している間は無効にして、例外は画面とログに出す。
    * confirm を渡すと2回押して確定にする（取り消せない操作・まとめて消す操作）
    */
-  const run = (button: HTMLButtonElement, fn: () => Promise<void>, opts: { inSummary?: boolean; confirm?: string } = {}) =>
-    button.addEventListener('click', async (ev) => {
-      if (opts.inSummary) {
-        // 見出しの中のボタンで開閉しないようにする
-        ev.preventDefault();
-        ev.stopPropagation();
-      }
+  const run = (button: HTMLButtonElement, fn: () => Promise<void>, opts: { confirm?: string } = {}) =>
+    button.addEventListener('click', async () => {
       if (opts.confirm && !secondPress(button, opts.confirm)) return;
       button.disabled = true;
       try {
@@ -151,6 +147,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
   // ---------- 絞り込み ----------
   $('queue-search').addEventListener('input', (ev) => {
     search = (ev.target as HTMLInputElement).value.trim().toLowerCase();
+    searchOpen.clear();
     scheduleRender(0);
   });
   run($('retry-failed'), () => must(send({ type: 'queue.retryFailed' })));
@@ -341,22 +338,26 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     const priorityOf = (list: QueueItem[]) => list.reduce((m, i) => Math.max(m, i.priority ?? 0), 0);
     const ordered = [...groups].sort((a, b) => priorityOf(b[1]) - priorityOf(a[1]));
 
-    liveRows = new Map();
-    const fragments: HTMLElement[] = [];
+    const visible: { token: string; all: QueueItem[]; shown: QueueItem[] }[] = [];
     for (const [token, all] of ordered) {
       const shown = all
         .filter((i) => (filter === 'all' || GROUP_OF[i.state] === filter) && matches(i))
         .sort((a, b) => ORDER[GROUP_OF[a.state]] - ORDER[GROUP_OF[b.state]]);
-      if (shown.length === 0) continue;
-      fragments.push(renderGroup(token, all, shown));
+      if (shown.length > 0) visible.push({ token, all, shown });
     }
-    // 処理中はキューが頻繁に変わり、そのたびに作り直すので、キーボードで選んでいたボタンを作り直した後も選んだままにする
+    // 変わったところだけ描き直す（共有の入れ物は使い回し、行は中身が変わったものだけ作り直す）。
+    // 作り直した行の中のボタンを選んでいたら、作り直した後も同じボタンを選んだままにする
     const focusKey = focusedKey();
-    $('queue-groups').replaceChildren(...fragments);
-    restoreFocus(focusKey);
+    liveRows = new Map();
+    const nodes = reconcile(
+      $('queue-groups'),
+      visible.map(({ token }) => ({ key: token, sig: 'group', render: () => newGroup(token) })),
+    );
+    for (const [i, g] of visible.entries()) fillGroup(nodes[i], g.token, g.all, g.shown);
+    if (focusKey && !focusedKey()) restoreFocus(focusKey);
 
     const empty = $('queue-empty');
-    empty.hidden = fragments.length > 0;
+    empty.hidden = visible.length > 0;
     empty.textContent =
       items.length === 0
         ? 'キューは空です。上の欄に共有URLを貼るか、共有ページのパネルから追加してください。'
@@ -382,90 +383,157 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     return item.name.toLowerCase().includes(search) || item.relDir.toLowerCase().includes(search);
   }
 
-  function renderGroup(token: string, all: QueueItem[], shown: QueueItem[]): HTMLElement {
+  /** 共有の入れ物を作る（中身は fillGroup で入れる） */
+  function newGroup(token: string): HTMLElement {
+    const d = createDisclosure('group', false, (open) => {
+      // 利用者が開け閉めしたときだけ覚える（検索中は、検索している間だけ覚える）
+      (search ? searchOpen : openState).set(token, open);
+      scheduleRender(0);
+    });
+    d.button.dataset.focusKey = `group:${token}`;
+    groupOf.set(d.root, d);
+    return d.root;
+  }
+
+  /** 共有の見出し・操作・中身を、今のキューに合わせる */
+  function fillGroup(root: HTMLElement, token: string, all: QueueItem[], shown: QueueItem[]) {
+    const d = groupOf.get(root)!;
     const s = summarizeQueue(all);
-    const details = el('details', 'group');
     const unfinished = s.counts.active + s.counts.waiting + s.counts.error > 0;
-    details.open = search !== '' || (openState.get(token) ?? unfinished);
-    details.addEventListener('toggle', () => openState.set(token, details.open));
+    const open = search ? (searchOpen.get(token) ?? true) : (openState.get(token) ?? unfinished);
+    d.setOpen(open);
 
-    const summary = el('summary');
-    summary.dataset.focusKey = `group:${token}`;
-    const name = el('span', 'group-name', all[0].shareName || token);
-    name.title = `${all[0].shareName}（${token}）`;
+    const shareName = all[0].shareName || token;
     const prioritized = all.some((i) => i.priority);
-    if (prioritized) name.prepend(el('span', 'group-priority', '優先'));
-    const stats = [`完了 ${s.counts.done} / ${s.total - s.counts.skipped}`];
-    if (s.counts.active) stats.push(`処理中 ${s.counts.active}`);
-    if (s.counts.error) stats.push(`失敗 ${s.counts.error}`);
-    if (s.counts.skipped) stats.push(`省略 ${s.counts.skipped}`);
-    stats.push(formatBytes(s.bytesTotal));
-    const meter = el('div', 'meter group-meter');
-    const fill = el('div');
-    meter.append(fill);
-    setBar(fill, percent(s.counts.done, s.total - s.counts.skipped), `${all[0].shareName || token} の完了した件数`);
-
-    const actions = el('div', 'group-actions');
-    if (s.counts.error) {
-      const b = el('button', 'small', `失敗 ${s.counts.error}件を再試行`);
-      b.dataset.focusKey = `retryFailed:${token}`;
-      run(b, () => must(send({ type: 'queue.retryFailed', token })), { inSummary: true });
-      actions.append(b);
-    }
     const waitingIds = all.filter((i) => GROUP_OF[i.state] === 'waiting').map((i) => i.id);
-    // まだ始まっていない件があるうちは、この共有を先に落とせる
-    if (waitingIds.length || prioritized) {
-      const b = el('button', 'small', prioritized ? '優先を外す' : '先に落とす');
-      b.title = prioritized
-        ? 'キューに入った順に戻します'
-        : 'この共有の待ちの件を、ほかの共有より先に始めます（処理中の件はそのまま続けます）';
-      b.dataset.focusKey = `priority:${token}`;
-      run(b, () => must(send({ type: 'queue.prioritize', token, on: !prioritized })), { inSummary: true });
-      actions.append(b);
-    }
-    if (waitingIds.length) {
-      const key = `wait:${token}`;
-      const armed = armedKeys.armed(key);
-      const b = el(
-        'button',
-        `small${armed ? ' armed' : ''}`,
-        armed ? `もう一度押すと ${waitingIds.length}件を外します` : `待ち ${waitingIds.length}件を外す`,
-      );
-      b.dataset.focusKey = key;
-      run(
-        b,
-        async () => {
-          if (!armedKeys.press(key)) return;
-          await must(send({ type: 'queue.removeMany', ids: waitingIds }));
-        },
-        { inSummary: true },
-      );
-      actions.append(b);
-    }
-    summary.append(name, el('span', 'group-stats', stats.join('・')), meter, actions);
-    details.append(summary);
+    const waitKey = `wait:${token}`;
+    const armed = armedKeys.armed(waitKey);
+    const doneTarget = s.total - s.counts.skipped;
 
-    // 閉じている共有は中身を作らない（件数が多いときに軽くするため）
-    const fillBody = () => {
-      if (details.querySelector('.items')) return;
-      const limit = limits.get(token) ?? PAGE_SIZE;
-      const list = el('ul', 'items');
-      list.append(...shown.slice(0, limit).map(renderItem));
-      details.append(list);
-      if (shown.length > limit) {
-        const more = el('button', 'more', `さらに表示（残り ${shown.length - limit}件）`);
-        more.dataset.focusKey = `more:${token}`;
-        more.addEventListener('click', () => {
-          limits.set(token, limit + PAGE_SIZE * 2);
-          scheduleRender(0);
-        });
-        details.append(more);
-      }
-      updateLive();
-    };
-    if (details.open) fillBody();
-    else details.addEventListener('toggle', fillBody, { once: true });
-    return details;
+    // 見出し: 変わったときだけ作り直す
+    const headSig = JSON.stringify([shareName, prioritized, s.counts, s.bytesTotal]);
+    if (d.button.dataset.sig !== headSig) {
+      d.button.dataset.sig = headSig;
+      const name = el('span', 'group-name', shareName);
+      name.title = `${all[0].shareName}（${token}）`;
+      if (prioritized) name.prepend(el('span', 'group-priority', '優先'));
+      const stats = [`完了 ${s.counts.done} / ${doneTarget}`];
+      if (s.counts.active) stats.push(`処理中 ${s.counts.active}`);
+      if (s.counts.error) stats.push(`失敗 ${s.counts.error}`);
+      if (s.counts.skipped) stats.push(`省略 ${s.counts.skipped}`);
+      stats.push(formatBytes(s.bytesTotal));
+      const bar = meter('meter group-meter', percent(s.counts.done, doneTarget), `${shareName} の完了した件数`);
+      d.button.replaceChildren(name, el('span', 'group-stats', stats.join('・')), bar.meter);
+    }
+
+    // 操作: 見出しのボタンの外に並べる（開閉のボタンの中にボタンを入れない）
+    reconcile(d.actions, [
+      ...(s.counts.error
+        ? [
+            {
+              key: 'retry',
+              sig: String(s.counts.error),
+              render: () => {
+                const b = el('button', 'small', `失敗 ${s.counts.error}件を再試行`);
+                b.type = 'button';
+                b.dataset.focusKey = `retryFailed:${token}`;
+                run(b, () => must(send({ type: 'queue.retryFailed', token })));
+                return b;
+              },
+            },
+          ]
+        : []),
+      // まだ始まっていない件があるうちは、この共有を先に落とせる
+      ...(waitingIds.length || prioritized
+        ? [
+            {
+              key: 'priority',
+              sig: String(prioritized),
+              render: () => {
+                const b = el('button', 'small', prioritized ? '優先を外す' : '先に落とす');
+                b.type = 'button';
+                b.title = prioritized
+                  ? 'キューに入った順に戻します'
+                  : 'この共有の待ちの件を、ほかの共有より先に始めます（処理中の件はそのまま続けます）';
+                b.dataset.focusKey = `priority:${token}`;
+                run(b, () => must(send({ type: 'queue.prioritize', token, on: !prioritized })));
+                return b;
+              },
+            },
+          ]
+        : []),
+      ...(waitingIds.length
+        ? [
+            {
+              key: 'wait',
+              sig: `${waitingIds.join(',')}|${armed}`,
+              render: () => {
+                const b = el(
+                  'button',
+                  `small${armed ? ' armed' : ''}`,
+                  armed ? `もう一度押すと ${waitingIds.length}件を外します` : `待ち ${waitingIds.length}件を外す`,
+                );
+                b.type = 'button';
+                b.dataset.focusKey = waitKey;
+                run(b, async () => {
+                  if (!armedKeys.press(waitKey)) return;
+                  await must(send({ type: 'queue.removeMany', ids: waitingIds }));
+                });
+                return b;
+              },
+            },
+          ]
+        : []),
+    ]);
+
+    // 中身: 閉じている共有は作らない（件数が多いときに軽くするため）
+    if (!open) {
+      d.body.replaceChildren();
+      return;
+    }
+    const limit = limits.get(token) ?? PAGE_SIZE;
+    let list = d.body.querySelector<HTMLUListElement>(':scope > ul.items');
+    if (!list) {
+      list = el('ul', 'items');
+      d.body.replaceChildren(list);
+    }
+    const rows = reconcile(
+      list,
+      shown.slice(0, limit).map((item) => ({ key: item.id, sig: rowSig(item), render: () => renderItem(item) })),
+    );
+    for (const row of rows) {
+      const live = liveOfRow.get(row);
+      if (live) liveRows.set(live.jdId, live);
+    }
+    d.body.querySelector(':scope > .more')?.remove();
+    if (shown.length > limit) {
+      const more = el('button', 'more', `さらに表示（残り ${shown.length - limit}件）`);
+      more.type = 'button';
+      more.dataset.focusKey = `more:${token}`;
+      more.addEventListener('click', () => {
+        limits.set(token, limit + PAGE_SIZE * 2);
+        scheduleRender(0);
+      });
+      d.body.append(more);
+    }
+  }
+
+  /**
+   * 行の中身の印。これが変わったときだけ行を作り直す。
+   * ダウンロードの進み具合は JD2 から取って updateLive で書き換えるので、印には入れない
+   */
+  function rowSig(item: QueueItem): string {
+    return JSON.stringify([
+      item.state,
+      item.note,
+      item.error,
+      item.name,
+      item.relDir,
+      item.outName,
+      item.size,
+      item.destFileId,
+      item.jdId,
+    ]);
   }
 
   function renderItem(item: QueueItem): HTMLLIElement {
@@ -481,19 +549,21 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     const state = el('div', `state st-${group}`);
     state.append(el('div', '', STATE_LABELS[item.state] + (item.note ? `（${item.note}）` : '')));
     if (item.state === 'downloading') {
-      const meter = el('div', 'meter info');
-      const bar = el('div');
-      meter.append(bar);
-      const text = el('div', 'live');
-      state.append(meter, text);
-      if (item.jdId) liveRows.set(item.jdId, { bar, text });
       // JD2から取れるまでは、保存してある値で出しておく
-      setBar(bar, percent(item.completedLength ?? 0, item.totalLength ?? item.size ?? 0), `${item.name} のダウンロード`);
+      const bar = meter(
+        'meter info',
+        percent(item.completedLength ?? 0, item.totalLength ?? item.size ?? 0),
+        `${item.name} のダウンロード`,
+      );
+      const text = el('div', 'live');
+      state.append(bar.meter, text);
+      if (item.jdId) liveOfRow.set(li, { jdId: item.jdId, bar: bar.bar, text });
     }
 
     const actions = el('div', 'actions');
     if (item.state === 'error' || item.state === 'skipped') {
       const b = el('button', 'small', item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行');
+      b.type = 'button';
       b.setAttribute('aria-label', `${item.name} を${item.state === 'skipped' ? 'もう一度ダウンロード' : '再試行'}`);
       b.dataset.focusKey = `retry:${item.id}`;
       // 自分のストレージにコピーが残ったまま止まった件は、コピーを消してからやり直す（処理を開始しているときに消す）
@@ -503,6 +573,7 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     }
     if (!IN_STORAGE_STATES.includes(item.state)) {
       const b = el('button', 'small', '外す');
+      b.type = 'button';
       b.setAttribute('aria-label', `${item.name} を一覧から外す`);
       b.dataset.focusKey = `remove:${item.id}`;
       b.title =

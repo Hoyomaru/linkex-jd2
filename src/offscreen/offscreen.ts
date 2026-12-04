@@ -17,7 +17,9 @@ const DRIVE_URL = `${FRAME_ORIGIN}/drive/all`;
 function makeFrame(): HTMLIFrameElement {
   const frame = document.createElement('iframe');
   // ページが一番上の画面を移そうとしても（埋め込み除けなど）、このページごと移されないようにする
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals');
+  // 誰も見ない裏のページなので、ポップアップ・ダイアログ（alert・confirm）は許さない
+  // （許すと、ページが出した確認ダイアログが閉じられないまま、その後の処理を止めかねない）
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
   frame.src = DRIVE_URL;
   document.body.append(frame);
   return frame;
