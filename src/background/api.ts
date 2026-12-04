@@ -2,7 +2,7 @@ import { sleep } from '../shared/async';
 import { judgeLogin } from '../shared/auth';
 import { describeError } from '../shared/error-text';
 import { bindLinkexApi } from '../shared/linkex-endpoints';
-import { isTrafficRefusal, isTransientLinkexFailure, mayRetryLinkex } from '../shared/linkex-transient';
+import { isTrafficRefusal, isTransientLinkexFailure, linkexRetryDelay, parseRetryAfter } from '../shared/linkex-transient';
 import { callLinkex, LinkexLoginError } from './linkex-tab';
 
 /** 容量不足のエラーコード（Web版のコードより） */
@@ -34,14 +34,13 @@ export class LinkexTrafficLimitError extends Error {}
 let okAt = Date.now();
 export const linkexOkAt = () => okAt;
 
-/** 一時的な失敗のとき、呼び直すまでの待ち時間（ミリ秒） */
-const RETRY_DELAYS_MS = [1_000, 3_000];
-
 async function call<T>(method: 'get' | 'post', path: string, payload?: unknown): Promise<T> {
   const req = { method, path, ...(method === 'get' ? { params: payload } : { data: payload }) };
   let res = await callLinkex(req);
-  for (const delay of RETRY_DELAYS_MS) {
-    if (res.ok || !mayRetryLinkex(method, res)) break;
+  // 一時的な失敗は少し待って呼び直す（429 は枠が空くまで長めに。待ちは shared/linkex-transient.ts）
+  for (let attempt = 0; !res.ok; attempt++) {
+    const delay = linkexRetryDelay(method, { ...res, retryAfterMs: parseRetryAfter(res.retryAfter, Date.now()) }, attempt);
+    if (delay === null) break;
     await sleep(delay);
     res = await callLinkex(req);
   }

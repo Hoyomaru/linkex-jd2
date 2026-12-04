@@ -20,7 +20,15 @@ export interface BridgeRequest {
 
 export type BridgeResult =
   | { ok: true; data: unknown }
-  | { ok: false; error: string; detail?: unknown; status?: number | null; authEntries?: [string, string][] };
+  | {
+      ok: false;
+      error: string;
+      detail?: unknown;
+      status?: number | null;
+      /** 429 のときに Linkex が返した Retry-After（そのままの文字。無ければ null） */
+      retryAfter?: string | null;
+      authEntries?: [string, string][];
+    };
 
 export type WalkResult =
   | {
@@ -167,7 +175,11 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
               // ほかのページや画面の分も数えられているので、枠が空くまで（最長1分）まとめて待つ
               since429 ||= Date.now();
               if (Date.now() - since429 > 10 * 60_000) throw e;
-              rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + 15_000);
+              // Retry-After があればそれに合わせる（15秒〜60秒。shared/linkex-transient.ts の linkexRetryDelay と同じ決まり）
+              const h = e?.response?.headers;
+              const raw = String(h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : '') ?? '').trim();
+              const after = /^d+$/.test(raw) ? Number(raw) * 1000 : Math.max(0, (Date.parse(raw) || 0) - Date.now());
+              rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + Math.min(60_000, Math.max(15_000, after)));
               continue;
             }
             const temporary = status === 0 || status >= 500;
@@ -437,6 +449,11 @@ export async function linkexBridgeCall(req: BridgeRequest): Promise<BridgeResult
       error: String(e?.message ?? e),
       detail: toPlain(e?.data ?? e?.response?.data ?? null),
       status: Number(e?.response?.status ?? e?.status) || null,
+      retryAfter: (() => {
+        const h = e?.response?.headers;
+        const v = h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : null);
+        return v === undefined || v === null ? null : String(v);
+      })(),
       authEntries,
     };
   }

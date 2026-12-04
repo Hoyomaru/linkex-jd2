@@ -17,6 +17,17 @@ import { errorText } from '../shared/error-text';
 const DRIVE_URL = 'https://www.linkex.io/drive/all';
 const DRIVE_PATTERN = 'https://www.linkex.io/drive/*';
 const TAB_KEY = 'linkexTabId';
+/** この拡張機能が自分で開いた固定タブ（終わったときに閉じてよいのはこれだけ。ユーザーが開いたタブは閉じない） */
+const OWNED_TAB_KEY = 'linkexOwnedTabId';
+
+/** Linkex を使う呼び出し（API・共有の読み取り・ページ内の関数）のうち、まだ終わっていない数 */
+let inUse = 0;
+function track<T>(p: Promise<T>): Promise<T> {
+  inUse++;
+  return p.finally(() => inUse--);
+}
+/** Linkex を使う呼び出しが1つも動いていないか（裏のページ・固定タブを閉じてよいかを見る） */
+export const linkexIdle = () => inUse === 0;
 
 const isDrive = (url: string | undefined) => !!url?.startsWith('https://www.linkex.io/drive/');
 /** 記録に残すページの場所（クエリなどは付けない） */
@@ -218,6 +229,7 @@ async function findOrOpenTab(): Promise<number> {
   }
   if (!tab) {
     tab = await chrome.tabs.create({ url: DRIVE_URL, pinned: true, active: false });
+    if (tab.id !== undefined) await chrome.storage.session.set({ [OWNED_TAB_KEY]: tab.id });
   }
   if (tab.id === undefined) throw new Error('Linkexのタブを開けませんでした');
 
@@ -249,7 +261,7 @@ export function walkShareInTab(
   const path = opts.path ?? [];
   // 共有全体とその中のフォルダは別々に覚える
   const key = walkKey(token, path);
-  return walkCache.get(key, Boolean(opts.fresh), () => doWalk(token, opts.pageTabId, path));
+  return track(walkCache.get(key, Boolean(opts.fresh), () => doWalk(token, opts.pageTabId, path)));
 }
 
 /** フォルダから読むときの失敗で、ほかの場所で読み直しても変わらないもの */
@@ -407,14 +419,16 @@ export function callLinkex(req: BridgeRequest, opts: { noNewTab?: boolean } = {}
     lastCallAt = Date.now();
     activeCalls++;
   };
-  return startSerial(begin).then(async () => {
-    try {
-      return await run();
-    } finally {
-      activeCalls--;
-      callWaiters.shift()?.();
-    }
-  });
+  return track(
+    startSerial(begin).then(async () => {
+      try {
+        return await run();
+      } finally {
+        activeCalls--;
+        callWaiters.shift()?.();
+      }
+    }),
+  );
 
   async function run(): Promise<BridgeResult> {
     const startedAt = Date.now();
@@ -613,10 +627,18 @@ function watchFrozen(tabId: number): { promise: Promise<never>; stop: () => void
  * ドライブの固定タブの中で関数を1つ実行する（埋め込みが使えないときの代わり）。
  * func は linkex-bridge.ts の関数と同じく、外の変数や関数を参照しないもの。使えなければ null
  */
-export async function runInLinkexTab<A extends unknown[], T>(
+export function runInLinkexTab<A extends unknown[], T>(
   func: (...args: A) => T,
   args: A,
   opts: { noNewTab?: boolean } = {},
+): Promise<{ value: T } | null> {
+  return track(runInTab(func, args, opts));
+}
+
+async function runInTab<A extends unknown[], T>(
+  func: (...args: A) => T,
+  args: A,
+  opts: { noNewTab?: boolean },
 ): Promise<{ value: T } | null> {
   try {
     const tabId = opts.noNewTab ? await existingLinkexTab() : await ensureLinkexTab();
@@ -629,4 +651,25 @@ export async function runInLinkexTab<A extends unknown[], T>(
   } catch {
     return null;
   }
+}
+
+/**
+ * この拡張機能が自分で開いた固定タブを閉じる（キューがすべて終わったときに呼ぶ）。
+ * 呼び出しの最中・利用者がそのタブを見ているとき・ユーザーが開いたタブは閉じない。閉じたら true
+ */
+export async function closeOwnLinkexTab(): Promise<boolean> {
+  if (!linkexIdle()) return false;
+  const owned = (await chrome.storage.session.get(OWNED_TAB_KEY))[OWNED_TAB_KEY] as number | undefined;
+  if (owned === undefined) return false;
+  const tab = await chrome.tabs.get(owned).catch(() => undefined);
+  if (tab?.id === undefined || !isLinkex(tab.url ?? tab.pendingUrl)) {
+    // もう無い・ほかのサイトに移った（利用者が使い始めた）タブは、自分のものとして扱わない
+    await chrome.storage.session.remove(OWNED_TAB_KEY);
+    return false;
+  }
+  if (tab.active || !linkexIdle()) return false;
+  await chrome.tabs.remove(tab.id);
+  await chrome.storage.session.remove([OWNED_TAB_KEY, TAB_KEY]);
+  if (cachedTabId === tab.id) cachedTabId = null;
+  return true;
 }

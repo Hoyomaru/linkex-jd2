@@ -56,12 +56,18 @@ async function ensureDocument(): Promise<void> {
 /** 埋め込みの中の Linkex のページから最後に返事があった時刻 */
 let lastAliveAt = 0;
 
+/** 埋め込みに頼んで返事を待っている数（閉じてよいかを見る） */
+let inflight = 0;
+
 function send<T>(body: FrameRequest, timeoutMs: number): Promise<T> {
-  return withTimeout(chrome.runtime.sendMessage({ target: 'linkex-frame', body }) as Promise<T>, timeoutMs).then((value) => {
-    // 空の返事は、埋め込みの中がまだ Linkex のページになっていないとき（ページは返事をしていない）
-    if (value !== undefined) lastAliveAt = Date.now();
-    return value;
-  });
+  inflight++;
+  return withTimeout(chrome.runtime.sendMessage({ target: 'linkex-frame', body }) as Promise<T>, timeoutMs)
+    .then((value) => {
+      // 空の返事は、埋め込みの中がまだ Linkex のページになっていないとき（ページは返事をしていない）
+      if (value !== undefined) lastAliveAt = Date.now();
+      return value;
+    })
+    .finally(() => inflight--);
 }
 
 /** 'ok': 使える / 'down': 使えないと分かっている（その時刻） */
@@ -270,4 +276,22 @@ export async function frameRequest<T>(body: FrameRequest, timeoutMs = 5_000): Pr
   } catch {
     return null;
   }
+}
+
+/**
+ * 裏のページを閉じる（キューがすべて終わったときに呼ぶ。Linkex のドライブを開いたままにすると、その分メモリを使い続けるため）。
+ * 頼みの最中・用意の最中は閉じない。閉じたら true（次に使うときに開き直す）
+ */
+export async function closeFrameIfIdle(): Promise<boolean> {
+  if (inflight > 0 || creating || readying || checking) return false;
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [chrome.runtime.getURL(OFFSCREEN_PATH)],
+  });
+  if (contexts.length === 0 || inflight > 0 || creating || readying || checking) return false;
+  // 閉じた後に頼まれたら、作り直してから使う
+  state = { kind: 'unknown' };
+  lastAliveAt = 0;
+  await chrome.offscreen.closeDocument();
+  return true;
 }

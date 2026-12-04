@@ -35,11 +35,11 @@ import {
   LinkexTransientError,
 } from './api';
 import { IDLE_WAIT_MS, MAX_ATTEMPTS, noteJdDown, resetRuntime, runtime, sleep, stopWithNotice } from './engine-runtime';
-import { resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
+import { forgetStepRecords, resolveHanding, stepCopy, stepDelete, stepDirect, stepFindCopy, stepSend } from './engine-steps';
 import { refreshDownloads } from './jd-monitor';
 import { pingJd } from './jd2';
-import { LinkexLoginError, takeFrozenReloads } from './linkex-tab';
-import { refreshFrame } from './linkex-frame';
+import { closeOwnLinkexTab, LinkexLoginError, linkexIdle, takeFrozenReloads } from './linkex-tab';
+import { closeFrameIfIdle, refreshFrame } from './linkex-frame';
 import {
   accountName,
   loadRecords,
@@ -184,6 +184,8 @@ async function runLoop(): Promise<void> {
     const downloading = items.filter((i) => i.state === 'downloading').length;
     const prep = items.filter((i) => IN_STORAGE_STATES.includes(i.state));
     const waiting = items.filter((i) => i.state === 'pending' || i.state === 'retry');
+    // 外された件・終わった件・失敗した件の、段階ごとの記録を捨てる（再試行で戻った件は記録をやり直す）
+    forgetStepRecords(new Set(items.filter((i) => !FINISHED_STATES.includes(i.state) && i.state !== 'error').map((i) => i.id)));
 
     if (workers.size === 0 && prep.length === 0 && waiting.length === 0 && downloading === 0) {
       runtime.openShares.clear();
@@ -355,7 +357,21 @@ async function finish(items: QueueItem[], decidedAt: number): Promise<boolean> {
     errors ? `終わりました（失敗 ${errors}件）` : 'すべて終わりました',
     `完了 ${done}件${errors ? `・失敗 ${errors}件。専用ページで再試行できます` : ''}`,
   );
+  inBackground('裏のページ・固定タブを閉じる', releaseLinkexPages());
   return true;
+}
+
+/**
+ * すべて終わったら、Linkex のドライブを開いている裏のページと、自分で開いた固定タブを閉じる
+ * （開いたままだと、その分メモリを使い続ける。次に使うときに開き直す）。使っている最中なら閉じない
+ */
+async function releaseLinkexPages(): Promise<void> {
+  if (!linkexIdle()) return;
+  const closed: string[] = [];
+  if (await closeFrameIfIdle()) closed.push('裏の埋め込みページ');
+  if (await closeOwnLinkexTab()) closed.push('固定タブ');
+  if (closed.length)
+    await logEvent('info', `すべて終わったので、Linkexの${closed.join('と')}を閉じました（次に使うときに開き直します）`);
 }
 
 /**

@@ -108,11 +108,13 @@ function migrateOldItems(): Promise<void> {
 async function openDashboard(tab?: string): Promise<true> {
   const base = chrome.runtime.getURL('dashboard.html');
   const url = tab ? `${base}#${tab}` : undefined;
+  // 開いている自分のページは getContexts で探す（タブの URL を読む tabs 権限を持たないため）。
   // タブを切り替えた後は末尾に #log などが付くので、前方一致で探す
-  const existing = (await chrome.tabs.query({})).find((t) => t.url?.startsWith(base));
-  if (existing?.id !== undefined) {
-    await chrome.tabs.update(existing.id, url ? { active: true, url } : { active: true });
-    if (existing.windowId !== undefined) await chrome.windows.update(existing.windowId, { focused: true });
+  const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.TAB] });
+  const existing = contexts.find((c) => c.tabId >= 0 && c.documentUrl?.startsWith(base));
+  if (existing) {
+    await chrome.tabs.update(existing.tabId, url ? { active: true, url } : { active: true });
+    if (existing.windowId >= 0) await chrome.windows.update(existing.windowId, { focused: true });
   } else {
     await chrome.tabs.create({ url: url ?? base });
   }

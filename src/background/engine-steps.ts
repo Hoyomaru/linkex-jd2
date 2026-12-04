@@ -5,6 +5,7 @@
  * 失敗は投げ返し、件ごとの失敗の数え方は engine.ts の processItem が決める。
  */
 import { contentHash, formatBytes, savePathKey, unwrapFile, withNumber } from '../shared/files';
+import { keepOnlyKeys } from '../shared/prune';
 import { hasKnownExtension, nameWithDetectedType, SNIFF_BYTES } from '../shared/media-type';
 import { cdnObjectSize } from '../shared/jd2-status';
 import type { QueueItem } from '../shared/queue';
@@ -103,6 +104,15 @@ function listRoot(notBefore: number): RootListing {
 
 /** 件ごとに、コピー探しで最後に見た一覧を取り始めた時刻（同じ一覧を何度も見ないため） */
 const findListedAt = new Map<string, number>();
+
+/**
+ * キューにもう無い件・処理中でなくなった件の記録（段階ごとの時間・コピー探しの時刻）を捨てる。
+ * 外された件・失敗した件は記録を消す機会がないので、指示役が周回ごとに呼ぶ
+ */
+export function forgetStepRecords(activeIds: ReadonlySet<string>): void {
+  keepOnlyKeys(laps, activeIds);
+  keepOnlyKeys(findListedAt, activeIds);
+}
 
 /** 今の Linkex のアカウント（タブは開かない。分からなければ null） */
 async function currentUid(): Promise<string | null> {

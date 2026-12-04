@@ -2,6 +2,7 @@
  * JD2 に渡した件の見届け。JD2 のダウンロード一覧を取り込み、完了・失敗・進まない件を反映する。
  */
 import { jdLinkState, missingConfirmMs } from '../shared/jd2-status';
+import { keepOnlyKeys } from '../shared/prune';
 import { decideDownload, expectedSize, stuckStep, type LastSeen, type StuckWatch } from '../shared/jd-watch';
 import type { QueueItem } from '../shared/queue';
 import { loadSettings } from './settings-store';
@@ -80,6 +81,10 @@ function savedProgress(item: QueueItem): LastSeen | undefined {
 
 async function doRefreshDownloads(): Promise<void> {
   const items = (await readQueue()).filter((i) => i.state === 'downloading' && i.jdId);
+  // ダウンロード中に外された件・別の段階に移った件の記録は、もう使わないので捨てる
+  const liveJdIds = new Set(items.map((i) => i.jdId!));
+  for (const map of [missingSince, stuckWatch, lastSeen]) keepOnlyKeys(map, liveJdIds);
+  keepOnlyKeys(progressSavedAt, new Set(items.map((i) => i.id)));
   if (items.length === 0) return;
   let links: Awaited<ReturnType<typeof queryLinks>>;
   try {

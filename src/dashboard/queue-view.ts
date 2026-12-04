@@ -387,7 +387,16 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
     const details = el('details', 'group');
     const unfinished = s.counts.active + s.counts.waiting + s.counts.error > 0;
     details.open = search !== '' || (openState.get(token) ?? unfinished);
-    details.addEventListener('toggle', () => openState.set(token, details.open));
+    // toggle は open を代入しただけでも起きる。それまで覚えると、既定（未完了なら開く）が覚えた値になり、
+    // 終わった共有がいつまでも開いたままになるので、利用者が開け閉めしたときだけ覚える（検索中は全部開くので覚えない）
+    let initial = details.open;
+    details.addEventListener('toggle', () => {
+      if (initial) {
+        initial = false;
+        if (details.open) return;
+      }
+      if (search === '') openState.set(token, details.open);
+    });
 
     const summary = el('summary');
     summary.dataset.focusKey = `group:${token}`;
