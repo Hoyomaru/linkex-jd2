@@ -12,6 +12,7 @@ import { exportHashes, fileStamp, parseHashExport, searchHashes, type HashRecord
 import { downloadText } from '../ui/download';
 import { cleanupRemovesFinished } from '../shared/jd2-status';
 import { errorText } from '../shared/error-text';
+import { el } from '../ui/dom';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -50,9 +51,8 @@ function action(button: HTMLButtonElement, fn: () => Promise<void>) {
 }
 
 function makeButton(text: string, onClick: (button: HTMLButtonElement) => Promise<void>, className = ''): HTMLButtonElement {
-  const b = document.createElement('button');
-  b.textContent = text;
-  if (className) b.className = className;
+  const b = el('button', className, text);
+  b.type = 'button';
   action(b, () => onClick(b));
   return b;
 }
@@ -65,13 +65,10 @@ function fillTable(tableId: string, rows: HTMLTableRowElement[]) {
 }
 
 function fileRow(name: string, size: string, buttons: HTMLButtonElement[]): HTMLTableRowElement {
-  const tr = document.createElement('tr');
-  const tdName = document.createElement('td');
-  tdName.textContent = name;
-  const tdSize = document.createElement('td');
-  tdSize.textContent = size;
-  const tdActions = document.createElement('td');
-  tdActions.className = 'actions';
+  const tr = el('tr');
+  const tdName = el('td', '', name);
+  const tdSize = el('td', '', size);
+  const tdActions = el('td', 'actions');
   tdActions.append(...buttons);
   // 同じ文字のボタンが行ごとに並ぶので、どの行のボタンかを読み上げでも分かるようにする
   for (const b of buttons) b.setAttribute('aria-label', `${name}：${b.textContent}`);
@@ -140,9 +137,9 @@ action($('linkex-open'), async () => {
 
 // ---------- JD2 ----------
 action($('jd-test'), async () => {
-  const el = $('jd-status');
-  el.textContent = '確認中…';
-  el.className = 'muted';
+  const statusEl = $('jd-status');
+  statusEl.textContent = '確認中…';
+  statusEl.className = 'muted';
   // 入力中（未保存）の設定ではなく、保存済みの設定で試す。書き換えて保存していなければ、そう添える
   const unsaved = formDirty ? '（保存済みの設定で試しました。変えた接続先は「保存」を押すと使われます）' : '';
   const res = await send({ type: 'jd.info' });
@@ -150,22 +147,22 @@ action($('jd-test'), async () => {
     const j = res.data;
     const num = (n: number | null) => (n === null ? '?' : String(n));
     const perHost = j.perHostEnabled === false ? '制限なし' : num(j.perHost);
-    el.textContent = `接続OK（JD2 ビルド ${j.version}）・JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
+    statusEl.textContent = `接続OK（JD2 ビルド ${j.version}）・JD2の設定: 同時ダウンロード ${num(j.maxDownloads)}・同じホストから ${perHost}・1ファイルの分割数 ${num(j.chunks)}`;
     // Linkexのファイルはすべて同じCDNから来るので、同じホストからの数が1だと1件ずつしか落ちない
     if (j.perHostEnabled !== false && j.perHost === 1) {
-      el.textContent += '。同じホストからの数が1なので、1件ずつ落とします（JD2の「設定 → 一般」で変えられます）';
+      statusEl.textContent += '。同じホストからの数が1なので、1件ずつ落とします（JD2の「設定 → 一般」で変えられます）';
     }
     // 完了した件をすぐ一覧から消されると、受け取った量が足りているかを確かめられず、消えたことで完了とみなすしかない
     if (cleanupRemovesFinished(j.cleanup)) {
-      el.textContent +=
+      statusEl.textContent +=
         '。JD2が完了したダウンロードを一覧からすぐ消す設定なので、受け取った量が足りているかを確かめられません' +
         '（JD2の「設定 → 一般 → 完了したダウンロードを削除」を「しない」か「終了時」にするのがおすすめです）';
     }
-    el.textContent += unsaved;
-    el.className = 'ok';
+    statusEl.textContent += unsaved;
+    statusEl.className = 'ok';
   } else {
-    el.textContent = res.error + unsaved;
-    el.className = 'ng';
+    statusEl.textContent = res.error + unsaved;
+    statusEl.className = 'ng';
   }
 });
 
@@ -366,13 +363,16 @@ async function sendToJd(fileId: string, name: string) {
 
 function renderUrls() {
   const rows = issuedUrls.map((u) => {
-    const tr = document.createElement('tr');
+    const tr = el('tr');
     const age = Math.round((Date.now() - u.issuedAt) / 1000);
-    tr.innerHTML = '<td></td><td></td><td></td><td class="actions"></td>';
-    tr.cells[0].textContent = u.name;
-    tr.cells[1].textContent = `${new Date(u.issuedAt).toLocaleTimeString()}（${age}秒前）`;
-    tr.cells[2].textContent = u.result;
-    tr.cells[3].append(
+    const actions = el('td', 'actions');
+    tr.append(
+      el('td', '', u.name),
+      el('td', '', `${new Date(u.issuedAt).toLocaleTimeString()}（${age}秒前）`),
+      el('td', '', u.result),
+      actions,
+    );
+    actions.append(
       makeButton('まだ使えるか確認', async () => {
         const res = await send({ type: 'cdn.probe', url: u.url });
         const elapsed = Math.round((Date.now() - u.issuedAt) / 1000);
@@ -462,16 +462,11 @@ function renderHashHits() {
   removeShown.hidden = hits.length === 0;
   removeShown.textContent = `表示中の${hits.length}件を消す`;
   for (const hit of hits) {
-    const li = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = hit.name;
-    const when = document.createElement('span');
-    when.className = 'muted';
-    when.textContent = new Date(hit.at).toLocaleString();
-    const button = document.createElement('button');
+    const li = el('li');
+    const name = el('span', '', hit.name);
+    const when = el('span', 'muted', new Date(hit.at).toLocaleString());
+    const button = el('button', 'small', '消す');
     button.type = 'button';
-    button.className = 'small';
-    button.textContent = '消す';
     button.setAttribute('aria-label', `${hit.name} の記録を消す`);
     button.title = '記録から消すと、次に同じ中身を追加したときにもう一度ダウンロードします';
     button.addEventListener('click', () => void removeHashRecords([hit.hash], button));

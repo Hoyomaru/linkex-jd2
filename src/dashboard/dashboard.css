@@ -79,24 +79,31 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 48px; }
 .empty { color: var(--muted); text-align: center; padding: 24px 0 12px; margin: 0; }
 
 .group { border: 1px solid var(--border); border-radius: 8px; margin-top: 10px; overflow: hidden; }
-.group > summary {
-  list-style: none;
-  cursor: pointer;
+/* 共有の見出し（src/ui/disclosure.ts）。開閉のボタンと、その外に並べる操作 */
+.group-head { display: grid; gap: 6px; padding: 10px 12px; background: var(--soft); }
+.group-toggle {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto;
   gap: 4px 10px;
   align-items: center;
-  padding: 10px 12px;
-  background: var(--soft);
+  justify-content: stretch;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  font-weight: inherit;
+  text-align: left;
 }
-.group > summary::-webkit-details-marker { display: none; }
-.group > summary::before { content: "▸"; color: var(--muted); transition: transform 0.15s; }
-.group[open] > summary::before { transform: rotate(90deg); }
+.group-toggle:hover:not(:disabled) { border-color: transparent; }
+.group-toggle::before { content: "▸"; color: var(--muted); transition: transform 0.15s; }
+.group-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
 .group-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-priority { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 999px; font-size: 11px; background: var(--info-soft); color: var(--info); vertical-align: 1px; }
 .group-stats { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-meter { grid-column: 2 / -1; height: 4px; margin: 0; }
-.group-actions { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.group-actions { display: flex; gap: 6px; flex-wrap: wrap; padding-left: 24px; }
 .group-actions:empty { display: none; }
 
 .items { list-style: none; margin: 0; padding: 0; }
@@ -166,5 +173,5 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 48px; }
 
 /* 動きを減らす設定のときは、開閉の印の回転を止める */
 @media (prefers-reduced-motion: reduce) {
-  .group > summary::before { transition: none; }
+  .group-toggle::before { transition: none; }
 }

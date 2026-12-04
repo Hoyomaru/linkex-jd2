@@ -14,6 +14,7 @@ import { bytesText, countChips, countText, etaText, leftText, overviewOf, percen
 import { send } from '../shared/messages';
 import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { errorText } from '../shared/error-text';
+import { el } from '../ui/dom';
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
 
@@ -587,9 +588,7 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     let empty = list.querySelector<HTMLDivElement>('.list-empty');
     if (shown === 0) {
       if (!empty) {
-        empty = document.createElement('div');
-        empty.className = 'list-empty';
-        empty.textContent = '一致するファイルはありません';
+        empty = el('div', 'list-empty', '一致するファイルはありません');
         list.append(empty);
       }
     } else empty?.remove();
@@ -609,15 +608,10 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
     const chips: (FileKind | null)[] = kinds.length > 1 ? [null, ...kinds] : [];
     q('.kinds').replaceChildren(
       ...chips.map((k) => {
-        const chip = document.createElement('button');
+        const chip = el('button', `chip${kind === k ? ' active' : ''}`, k === null ? 'すべて' : KIND_LABELS[k]);
         chip.type = 'button';
-        chip.className = `chip${kind === k ? ' active' : ''}`;
         chip.setAttribute('aria-pressed', String(kind === k));
-        chip.textContent = k === null ? 'すべて' : KIND_LABELS[k];
-        const n = document.createElement('span');
-        n.className = 'n';
-        n.textContent = String(k === null ? walked!.files.length : counts.get(k));
-        chip.append(n);
+        chip.append(el('span', 'n', String(k === null ? walked!.files.length : counts.get(k))));
         chip.addEventListener('click', () => {
           kind = k;
           renderKinds();
@@ -682,27 +676,15 @@ function setupAdding({ token, q, setStatus, busy }: PanelContext): {
       // 何万件もあると、引数に広げて渡すだけで「Maximum call stack size exceeded」になるので、まとめてから入れる
       const fragment = document.createDocumentFragment();
       rows = walked.files.map((f) => {
-        const row = document.createElement('label');
-        row.className = 'item';
-        const box = document.createElement('input');
+        const row = el('label', 'item');
+        const box = el('input');
         box.type = 'checkbox';
         box.checked = true;
-        const name = document.createElement('div');
-        name.className = 'name';
-        name.textContent = f.name;
-        if (f.folders.length) {
-          const sub = document.createElement('div');
-          sub.className = 'sub';
-          sub.textContent = f.folders.join(' / ');
-          name.append(sub);
-        }
-        const tag = document.createElement('div');
-        tag.className = 'tag';
+        const name = el('div', 'name', f.name);
+        if (f.folders.length) name.append(el('div', 'sub', f.folders.join(' / ')));
+        const tag = el('div', 'tag');
         name.append(tag);
-        const size = document.createElement('span');
-        size.className = 'size';
-        size.textContent = formatBytes(f.size);
-        row.append(box, name, size);
+        row.append(box, name, el('span', 'size', formatBytes(f.size)));
         fragment.append(row);
         return { file: f, row, box, tag, tagKey: '' };
       });

@@ -20,6 +20,7 @@ import { extractShareUrls, parseShareToken } from '../shared/share-url';
 import { ENGINE_KEY, GROUP_OF, QUEUE_KEY, STATE_LABELS, type EngineState, type QueueItem } from '../shared/queue';
 import { engineView, pollJd, toProgressMap, type LiveProgress } from '../ui/live';
 import { errorText } from '../shared/error-text';
+import { el, meter } from '../ui/dom';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -174,25 +175,19 @@ collectButton.addEventListener('click', async () => {
     const queuedTokens = new Set(items.map((i) => i.shareToken));
     collectList.replaceChildren(
       ...[...byToken].map(([token, link]) => {
-        const li = document.createElement('li');
-        const label = document.createElement('label');
-        const box = document.createElement('input');
+        const li = el('li', queuedTokens.has(token) ? 'queued' : '');
+        const label = el('label');
+        const box = el('input');
         box.type = 'checkbox';
         box.value = link.url;
         const queued = queuedTokens.has(token);
         box.checked = !queued;
         box.disabled = queued;
         box.addEventListener('change', updateCollectCount);
-        const text = document.createElement('div');
-        text.className = 'text';
-        text.textContent = link.text && link.text !== link.url ? link.text : link.url;
-        const sub = document.createElement('div');
-        sub.className = 'sub';
-        sub.textContent = queued ? `${token}・キューにあり` : link.url;
-        text.append(sub);
+        const text = el('div', 'text', link.text && link.text !== link.url ? link.text : link.url);
+        text.append(el('div', 'sub', queued ? `${token}・キューにあり` : link.url));
         label.append(box, text);
         li.append(label);
-        if (queued) li.className = 'queued';
         return li;
       }),
     );
@@ -269,24 +264,16 @@ function render() {
   list.hidden = active.length === 0;
   list.replaceChildren(
     ...active.map((item) => {
-      const li = document.createElement('li');
-      const name = document.createElement('div');
-      name.className = 'name';
-      name.textContent = item.name;
+      const li = el('li');
+      const name = el('div', 'name', item.name);
       name.title = item.name;
-      const live = document.createElement('div');
-      live.className = 'live';
+      const live = el('div', 'live');
       li.append(name);
       const p = item.jdId ? progress.get(item.jdId) : undefined;
       if (item.state === 'downloading') {
-        const meter = document.createElement('div');
-        meter.className = 'meter info';
-        const bar = document.createElement('div');
         const done = p?.completed ?? item.completedLength ?? 0;
         const total = p?.total || item.totalLength || item.size || 0;
-        meter.append(bar);
-        setBar(bar, percent(done, total), `${item.name} のダウンロード`);
-        li.append(meter);
+        li.append(meter('meter info', percent(done, total), `${item.name} のダウンロード`).meter);
         live.textContent = p
           ? `${percent(done, total).toFixed(1)}%・${formatSpeed(p.speed)}・残り ${formatEta(total - done, p.speed)}`
           : STATE_LABELS[item.state];
@@ -321,13 +308,10 @@ function showJdAlert(message: string | null) {
   box.hidden = message === null;
   if (message === null || box.dataset.message === message) return;
   box.dataset.message = message;
-  const text = document.createElement('span');
-  text.textContent = message;
+  const text = el('span', '', message);
   // 接続先の設定は専用ページにあるので、そこへ行けるようにする
-  const open = document.createElement('button');
+  const open = el('button', 'small', '設定を開く');
   open.type = 'button';
-  open.className = 'small';
-  open.textContent = '設定を開く';
   open.addEventListener('click', () => void openDashboard('settings'));
   box.replaceChildren(text, ' ', open);
 }

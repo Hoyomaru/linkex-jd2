@@ -7,6 +7,7 @@ import { parseAccountCsv } from '../shared/account-import';
 import { formatBytes } from '../shared/files';
 import { send, type AccountsView } from '../shared/messages';
 import { errorText } from '../shared/error-text';
+import { el } from '../ui/dom';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -142,15 +143,11 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
   function renderWarnings(list: AccountWarning[]) {
     warnings.replaceChildren(
       ...list.map((w) => {
-        const row = document.createElement('div');
-        row.className = 'account-warning';
-        const span = document.createElement('span');
-        span.textContent = warningText(w);
-        row.append(span);
+        const row = el('div', 'account-warning');
+        row.append(el('span', '', warningText(w)));
         if (w.kind === 'gone') {
-          const button = document.createElement('button');
-          button.className = 'small';
-          button.textContent = '知らせを消す';
+          const button = el('button', 'small', '知らせを消す');
+          button.type = 'button';
           button.addEventListener('click', async () => {
             const res = await send({ type: 'accounts.forget', uid: w.uid });
             if (!res.ok) {
@@ -186,13 +183,12 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
     const disabled = new Set(view.disabled);
     tbody.replaceChildren(
       ...s.accounts.map((a) => {
-        const tr = document.createElement('tr');
+        const tr = el('tr');
         const current = a.uid === s.currentUid;
 
-        const onCell = document.createElement('td');
-        const label = document.createElement('label');
-        label.className = 'check';
-        const box = document.createElement('input');
+        const onCell = el('td');
+        const label = el('label', 'check');
+        const box = el('input');
         box.type = 'checkbox';
         box.checked = !disabled.has(a.uid);
         box.setAttribute('aria-label', `${a.name} を切り替えに使う`);
@@ -207,23 +203,16 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
         label.append(box, document.createTextNode(a.name));
         onCell.append(label);
         if (a.email && a.email !== a.name) {
-          const mail = document.createElement('div');
-          mail.className = 'muted small-text';
-          mail.textContent = a.email;
-          onCell.append(mail);
+          onCell.append(el('div', 'muted small-text', a.email));
         }
 
-        const stateCell = document.createElement('td');
-        stateCell.textContent = current ? '使用中' : '';
-        if (current) stateCell.className = 'ok';
+        const stateCell = el('td', current ? 'ok' : '', current ? '使用中' : '');
 
-        const trafficCell = document.createElement('td');
-        trafficCell.textContent = trafficText(a, view.records[a.uid], current ? currentTraffic : null);
+        const trafficCell = el('td', '', trafficText(a, view.records[a.uid], current ? currentTraffic : null));
         // 今使っているアカウントは画面が自分で /traffic を聞いているので、確認ボタンは出さない
         if (!current) {
-          const check = document.createElement('button');
-          check.className = 'small';
-          check.textContent = '確認';
+          const check = el('button', 'small', '確認');
+          check.type = 'button';
           check.setAttribute('aria-label', `${a.name} の転送量を確かめる`);
           check.style.marginLeft = '8px';
           check.addEventListener('click', () => void checkTraffic(check, a.uid));
@@ -231,9 +220,7 @@ export function setupAccountsView(log: (label: string, value?: unknown) => void)
         }
 
         const expiry = expiryText(a);
-        const expiryCell = document.createElement('td');
-        expiryCell.textContent = expiry.warn ? `${expiry.text} ⚠` : expiry.text;
-        if (expiry.warn) expiryCell.className = 'warn-text';
+        const expiryCell = el('td', expiry.warn ? 'warn-text' : '', expiry.warn ? `${expiry.text} ⚠` : expiry.text);
 
         tr.append(onCell, stateCell, trafficCell, expiryCell);
         return tr;
