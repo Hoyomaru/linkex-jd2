@@ -9,6 +9,7 @@ import {
   type QueueItem,
 } from '../shared/queue';
 import { createSerial, settle } from '../shared/async';
+import { createGroupCommit } from '../shared/group-commit';
 import { errorText } from '../shared/error-text';
 import { resetSince } from '../shared/item-transitions';
 import { sameStage } from '../shared/scheduler';
@@ -56,9 +57,6 @@ export async function clearEvents(): Promise<void> {
   await chrome.storage.local.set({ [EVENTS_KEY]: [] });
 }
 
-// キューの読み書きを1本にまとめ、同時に書き換えて内容が消えるのを防ぐ
-const exclusive = createSerial();
-
 /**
  * キューの中身を Service Worker の中に持っておく（指示役は毎秒、担当は段階ごとに読むため）。
  * キューを書き換えるのはこのファイルの mutateQueue だけなので、ここで書いた内容が常に最新になる
@@ -79,15 +77,37 @@ export async function readQueue(): Promise<QueueItem[]> {
   return structuredClone(await loadQueue());
 }
 
-export function mutateQueue<T>(fn: (items: QueueItem[]) => T): Promise<T> {
-  return exclusive(async () => {
-    // 写しを書き換えて、保存できてから入れ替える（保存に失敗したら、持っている中身も元のまま）
-    const items = structuredClone(await loadQueue());
-    const result = fn(items);
-    await chrome.storage.local.set({ [QUEUE_KEY]: items });
-    queueCache = items;
-    return result;
+/** キューが書き換わるのを待つ（指示役が、待っている間に足された件・外された件にすぐ気づくため） */
+function signal() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
   });
+  return { promise, resolve };
+}
+let queueChanged = signal();
+export function nextQueueChange(): Promise<void> {
+  return queueChanged.promise;
+}
+
+/**
+ * キューの書き換えは頼まれた順に1本ずつ当て（同時に書き換えて内容が消えるのを防ぐ）、保存はまとめて行う。
+ * 保存している間に頼まれた書き換えは、次の1回の保存にまとめる（キュー全体の保存は重いため）。
+ * 写しを書き換えて、保存できてから入れ替える（保存に失敗したら、持っている中身も元のまま）
+ */
+const commitQueue = createGroupCommit<QueueItem[]>({
+  load: loadQueue,
+  save: (items) => chrome.storage.local.set({ [QUEUE_KEY]: items }),
+  commit: (items) => {
+    queueCache = items;
+    const changed = queueChanged;
+    queueChanged = signal();
+    changed.resolve();
+  },
+});
+
+export function mutateQueue<T>(fn: (items: QueueItem[]) => T): Promise<T> {
+  return commitQueue(fn);
 }
 
 export function updateItem(id: string, patch: Partial<QueueItem>): Promise<QueueItem | null> {
@@ -152,6 +172,12 @@ export async function readEngine(): Promise<EngineState> {
   return (stored[ENGINE_KEY] as EngineState | undefined) ?? { paused: true, message: '停止中', updatedAt: Date.now() };
 }
 
+/** 全体の状態が書き換わるのを待つ（指示役が、待っている間の一時停止・開始にすぐ気づくため） */
+let engineChanged = signal();
+export function nextEngineChange(): Promise<void> {
+  return engineChanged.promise;
+}
+
 // 全体の状態の書き換えも1本にまとめる。
 // 読んでから書くまでの間に別の書き換え（一時停止など）が入ると、古い値で上書きして消してしまうため
 const engineSerial = createSerial();
@@ -169,6 +195,9 @@ export function writeEngine(
     if (same) return current;
     const next = { ...current, ...patch, updatedAt: Date.now() };
     await chrome.storage.local.set({ [ENGINE_KEY]: next });
+    const changed = engineChanged;
+    engineChanged = signal();
+    changed.resolve();
     return next;
   };
   return engineSerial(run);

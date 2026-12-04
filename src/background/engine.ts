@@ -11,6 +11,7 @@ import {
   hasWaiting,
   IN_STORAGE_STATES,
   ITEM_TRANSIENT_LIMIT_MS,
+  loopWaitMs,
   mayFinish,
   pickLeftovers,
   pickStarts,
@@ -55,6 +56,8 @@ import {
   inBackground,
   logEvent,
   mutateQueue,
+  nextEngineChange,
+  nextQueueChange,
   readEngine,
   readQueue,
   updateIfNotReset,
@@ -266,8 +269,21 @@ async function runLoop(): Promise<void> {
     // アカウントが2つ以上あるときは、今どのアカウントで取っているかを添える
     if (accountLabel) state.message = `${state.message}（${accountLabel}）`;
     await writeEngine(state, (cur) => !cur.paused);
-    // 担当が1つ終わったら、すぐ次の件を割り当てる
-    await Promise.race([sleep(IDLE_WAIT_MS), ...workers.values()]);
+    // 担当が1つ終わったら、すぐ次の件を割り当てる。待っているだけなら間隔を延ばし、
+    // その間に一時停止・開始・追加・外す（キューの変化）があれば待たずに起きる
+    // （担当が動いている間は担当自身が書くたびに起きてしまうので、キューの変化では起きない）
+    const waitMs = loopWaitMs({
+      working: workers.size,
+      downloading,
+      now: Date.now(),
+      wakeAt: [runtime.trafficWaitUntil, runtime.capacityWaitUntil],
+    });
+    await Promise.race([
+      sleep(waitMs),
+      nextEngineChange(),
+      ...(workers.size === 0 ? [nextQueueChange()] : []),
+      ...workers.values(),
+    ]);
   }
 }
 

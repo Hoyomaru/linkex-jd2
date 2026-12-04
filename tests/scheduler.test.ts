@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LOOP_BUSY_MS,
+  LOOP_IDLE_MS,
+  LOOP_WATCH_MS,
+  loopWaitMs,
   adoptHanded,
   findOwnCopy,
   handedToJd,
@@ -307,4 +311,15 @@ test('requeueBeforeSwitch: 切り替えの準備中なら、コピーありの�
   assert.equal(requeueBeforeSwitch(item({ state: 'copied' }), { reason: 'traffic' }), true);
   assert.equal(requeueBeforeSwitch(item({ state: 'copied' }), null), false);
   assert.equal(requeueBeforeSwitch(item({ state: 'copying' }), { reason: 'traffic' }), false);
+});
+
+test('周回の間隔: 担当が動いていれば1秒、見届けだけなら3秒、待つだけなら長め（待ちが解ける時刻が近ければそこまで）', () => {
+  const now = 1_000_000;
+  assert.equal(loopWaitMs({ working: 2, downloading: 3, now, wakeAt: [] }), LOOP_BUSY_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 1, now, wakeAt: [now + 500] }), LOOP_WATCH_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [] }), LOOP_IDLE_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now + 4_000, now + 60_000] }), 4_000);
+  // 過ぎた時刻は見ない。近すぎても1秒より短くはしない
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now - 5, 0] }), LOOP_IDLE_MS);
+  assert.equal(loopWaitMs({ working: 0, downloading: 0, now, wakeAt: [now + 10] }), LOOP_BUSY_MS);
 });
