@@ -46,3 +46,10 @@ test('型の違う設定は初期値にする（壊れた値で処理が止ま�
   assert.equal(s.notifications, false);
   assert.deepEqual(normalizeSettings({ accountsDisabled: ['u1', 2, 'u3'] }).accountsDisabled, ['u1', 'u3']);
 });
+
+test('見張りの間隔は1〜24時間に丸め、無ければ3時間', () => {
+  assert.equal(normalizeSettings({}).watchIntervalHours, 3);
+  assert.equal(normalizeSettings({ watchIntervalHours: 0 }).watchIntervalHours, 1);
+  assert.equal(normalizeSettings({ watchIntervalHours: 100 }).watchIntervalHours, 24);
+  assert.equal(normalizeSettings({ watchIntervalHours: '6' }).watchIntervalHours, 6);
+});

@@ -28,6 +28,7 @@ import { importAccounts, loadRecords, readAccounts, updateRecord } from './linke
 import { accountWarnings } from '../shared/accounts';
 import { singleTopFolder } from '../shared/files';
 import { checkJdUrl } from '../shared/jd-url';
+import { addPending, addWatches, checkDueWatches, checkWatchesNow, dismissPending, removeWatch, setWatchMode } from './watch';
 import { errorText } from '../shared/error-text';
 import { isCdnUrl, messageAllowed } from '../shared/message-guard';
 
@@ -62,6 +63,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== 'tick') return;
   // 今使っていないアカウントの期限の延長と、尽きたアカウントの転送量の確認（1時間ごと）
   inBackground('アカウントの見回り', maintainAccounts());
+  // 見張っている共有のうち、間隔が過ぎたものを読み直す
+  inBackground('見張っている共有の読み直し', checkDueWatches());
   inBackground(
     '1分ごとの見回り',
     readEngine().then(async (engine) => {
@@ -75,7 +78,7 @@ chrome.runtime.onStartup.addListener(() => inBackground('続きの再開', resum
 // ツールバーの残り件数・右クリックメニュー・通知のクリック
 watchBadge();
 setupMenuClicks();
-setupNotificationClick(() => openDashboard());
+setupNotificationClick((tab) => openDashboard(tab));
 chrome.runtime.onInstalled.addListener(() => {
   // 右クリックメニューは、古い版の記録の移し替えに失敗しても必ず作る
   createMenus();
@@ -245,6 +248,13 @@ const handlers: Handlers = {
   'accounts.forget': (req) => updateRecord(req.uid, null),
   'accounts.import': (req) => importAccounts(req.accounts),
   'accounts.checkTraffic': (req) => checkTrafficNow(req.uid),
+
+  'watch.add': (req) => addWatches(req.text, req.mode),
+  'watch.remove': (req) => removeWatch(req.token),
+  'watch.setMode': (req) => setWatchMode(req.token, req.mode),
+  'watch.check': (req) => checkWatchesNow(req.token),
+  'watch.addPending': (req) => addPending(req.token),
+  'watch.dismiss': (req) => dismissPending(req.token),
 };
 
 async function handle(req: Request, pageTabId?: number): Promise<unknown> {

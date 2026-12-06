@@ -21,10 +21,10 @@ export async function notify(id: string, title: string, message: string): Promis
   }
 }
 
-/** 通知を押したら専用ページを開く */
-export function setupNotificationClick(openDashboard: () => Promise<unknown>): void {
+/** 通知を押したら専用ページを開く（見張りの新着の知らせなら「見張り」タブ） */
+export function setupNotificationClick(openDashboard: (tab?: string) => Promise<unknown>): void {
   chrome.notifications.onClicked.addListener((id) => {
-    inBackground('専用ページを開く', openDashboard());
+    inBackground('専用ページを開く', openDashboard(id.startsWith('watch:') ? 'watch' : undefined));
     inBackground('通知を消す', chrome.notifications.clear(id));
   });
 }

@@ -45,3 +45,10 @@ test('裏のページが受けるのは、拡張機能の Service Worker など�
   assert.equal(fromExtensionContext({ id: 'ext', url: 'https://www.linkex.io/drive/all' }, self), false);
   assert.equal(fromExtensionContext({ id: 'other', url: 'chrome-extension://other/background.js' }, self), false);
 });
+
+test('共有ページからは、見張りに足すことだけ受ける（外す・扱いを変える・新着を足すは受けない）', () => {
+  assert.equal(messageAllowed('watch.add', sharePage, self), true);
+  for (const type of ['watch.remove', 'watch.setMode', 'watch.check', 'watch.addPending', 'watch.dismiss']) {
+    assert.equal(messageAllowed(type, sharePage, self), false, type);
+  }
+});

@@ -256,9 +256,19 @@ const walkCache = createResultCache<string, WalkResult>(WALK_CACHE_MS, (res) => 
  */
 export function walkShareInTab(
   token: string,
-  opts: { fresh?: boolean; pageTabId?: number; path?: string[] } = {},
+  opts: {
+    fresh?: boolean;
+    pageTabId?: number;
+    path?: string[];
+    /**
+     * 見張りの読み直しなど、利用者が見ていないときの読み取り。埋め込みが使えなくても固定タブを新しく開かない
+     * （開いているドライブのタブでだけ読む）。覚えた結果は使わず、ほかの読み取りとも分け合わない
+     */
+    noNewTab?: boolean;
+  } = {},
 ): Promise<WalkResult> {
   const path = opts.path ?? [];
+  if (opts.noNewTab) return track(doWalk(token, opts.pageTabId, path, { noNewTab: true }));
   // 共有全体とその中のフォルダは別々に覚える
   const key = walkKey(token, path);
   return track(walkCache.get(key, Boolean(opts.fresh), () => doWalk(token, opts.pageTabId, path)));
@@ -274,7 +284,13 @@ const isSharePage = (url: string | undefined) => !!url && /^https:\/\/(www\.)?(l
  * 埋め込みが使えなければ、頼んできた共有ページの中で読む（共有の中身はログインなしで読める）。
  * それもだめならドライブの固定タブで読む。
  */
-async function doWalk(token: string, pageTabId: number | undefined, path: string[], concurrency = 6): Promise<WalkResult> {
+async function doWalk(
+  token: string,
+  pageTabId: number | undefined,
+  path: string[],
+  opts: { noNewTab?: boolean } = {},
+  concurrency = 6,
+): Promise<WalkResult> {
   const startedAt = Date.now();
   const state = { finished: false };
   // 途中経過は共有とフォルダの組ごとに書く（共有全体とその中のフォルダを同時に読んでも混ざらないように）
@@ -296,11 +312,12 @@ async function doWalk(token: string, pageTabId: number | undefined, path: string
         if (!result.ok) logLater('warn', `共有ページで共有を読めませんでした: ${result.error}`);
       }
     }
-    // 埋め込みで失敗したら（理由を問わず）固定タブでも試す
+    // 埋め込みで失敗したら（理由を問わず）固定タブでも試す。noNewTab なら、開いているドライブのタブがあるときだけ
     if (!result?.ok) {
+      const tabId = opts.noNewTab ? await existingLinkexTab() : await ensureLinkexTab();
+      if (tabId === null) return result ?? { ok: false, error: 'frame_unavailable' };
       where = 'Linkexのタブ';
       await setProgress(key, { phase: 'tab', files: 0, bytes: 0, folders: 0, at: Date.now() });
-      const tabId = await ensureLinkexTab();
       result = await walkIn(tabId, token, concurrency, path, state);
       if (!result.ok && result.error === 'index_not_found') {
         await sleep(1500);
