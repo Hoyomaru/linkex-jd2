@@ -4,6 +4,7 @@ import { type NumberSettingKey, SETTING_RANGES, type Settings } from '../shared/
 import { parseShareToken } from '../shared/share-url';
 import { setupQueueView } from './queue-view';
 import { setupAccountsView } from './accounts-view';
+import { setupWatchView } from './watch-view';
 import { combinedTraffic, currentAccountName } from '../shared/accounts';
 import { setMeter } from '../ui/summary';
 import { secondPress } from '../ui/confirm';
@@ -80,8 +81,11 @@ function listOf(data: any): any[] {
   return Array.isArray(data?.list) ? data.list : Array.isArray(data) ? data : [];
 }
 
+// ---------- 見張り ----------
+setupWatchView(showError, log);
+
 // ---------- タブ ----------
-const TABS = ['queue', 'log', 'settings', 'tools'];
+const TABS = ['queue', 'watch', 'log', 'settings', 'tools'];
 function showTab() {
   const name = location.hash.slice(1);
   const tab = TABS.includes(name) ? name : 'queue';
@@ -202,6 +206,7 @@ async function loadSettingsIntoForm() {
   (form.elements.namedItem('maxDownloads') as HTMLInputElement).value = String(s.maxDownloads);
   (form.elements.namedItem('parallelItems') as HTMLInputElement).value = String(s.parallelItems);
   (form.elements.namedItem('prefetchItems') as HTMLInputElement).value = String(s.prefetchItems);
+  (form.elements.namedItem('watchIntervalHours') as HTMLInputElement).value = String(s.watchIntervalHours);
   (form.elements.namedItem('directDownload') as HTMLInputElement).checked = s.directDownload;
   (form.elements.namedItem('forceStart') as HTMLInputElement).checked = s.forceStart;
   (form.elements.namedItem('cleanupLeftovers') as HTMLInputElement).checked = s.cleanupLeftovers;
@@ -224,6 +229,7 @@ form.addEventListener('submit', async (ev) => {
     directDownload: v('directDownload').checked,
     forceStart: v('forceStart').checked,
     prefetchItems: clampField(form, 'prefetchItems', '先に保存しておく数', adjusted),
+    watchIntervalHours: clampField(form, 'watchIntervalHours', '見張りの間隔', adjusted),
     cleanupLeftovers: v('cleanupLeftovers').checked,
     notifications: v('notifications').checked,
     notifyEachShare: v('notifyEachShare').checked,

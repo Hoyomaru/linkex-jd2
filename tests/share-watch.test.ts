@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyFailure,
+  clockText,
+  nextCheckText,
   applySuccess,
   dueWatches,
   newWatch,
@@ -172,4 +174,19 @@ test('保存されていた形をそろえる（壊れた件は捨て、足り�
   assert.equal(ws[1].shareName, 'b');
   assert.equal(ws[1].topFolder, null);
   assert.deepEqual(normalizeWatches('x'), []);
+});
+
+test('時刻の書き方: 今日なら時:分、ほかの日は月/日を付ける', () => {
+  const now = new Date(2026, 11, 6, 15, 0).getTime();
+  assert.equal(clockText(new Date(2026, 11, 6, 9, 5).getTime(), now), '9:05');
+  assert.equal(clockText(new Date(2026, 11, 5, 23, 59).getTime(), now), '12/5 23:59');
+});
+
+test('次に読む予定の書き方', () => {
+  const now = new Date(2026, 11, 6, 15, 0).getTime();
+  const w = { ...newWatch('a', { shareName: 'a', files: [] }, 'add', now - HOUR), checkedAt: now - HOUR };
+  assert.equal(nextCheckText(w, 3 * HOUR, now), '次は 17:00 ごろ');
+  assert.equal(nextCheckText(w, HOUR, now), 'まもなく読み直します');
+  const failed = applyFailure(w, 'x', now);
+  assert.equal(nextCheckText(failed, 3 * HOUR, now), '15:30 ごろ読み直します');
 });

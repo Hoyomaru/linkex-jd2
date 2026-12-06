@@ -130,6 +130,22 @@ export function nextCheckAt(watch: WatchedShare, intervalMs: number): number {
   return (watch.checkedAt ?? watch.addedAt) + intervalMs;
 }
 
+/** 画面に出す時刻。今日なら「9:05」、ほかの日は「12/5 23:59」 */
+export function clockText(at: number, now: number): string {
+  const d = new Date(at);
+  const n = new Date(now);
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+/** 次に読む予定（画面に出す文） */
+export function nextCheckText(watch: WatchedShare, intervalMs: number, now: number): string {
+  const at = nextCheckAt(watch, intervalMs);
+  if (at <= now) return 'まもなく読み直します';
+  return watch.error !== undefined ? `${clockText(at, now)} ごろ読み直します` : `次は ${clockText(at, now)} ごろ`;
+}
+
 /** 読む時刻が来た共有を、最後に読めたのが古い順に */
 export function dueWatches(watches: WatchedShare[], intervalMs: number, now: number): WatchedShare[] {
   return watches

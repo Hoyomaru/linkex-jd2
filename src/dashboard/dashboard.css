@@ -171,6 +171,50 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 48px; }
 .hash-hits li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .hash-hits li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
+/* ---------- 見張り ---------- */
+select {
+  font: inherit;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+  background: var(--bg);
+  color: var(--text);
+}
+select:disabled { opacity: 0.6; }
+.inline-select { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-m); color: var(--muted); }
+.badge.info { background: var(--info); }
+.group-watched {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px;
+  border-radius: 999px; font-size: var(--fs-s); font-weight: 600;
+  background: var(--info-soft); color: var(--info); text-decoration: none;
+}
+.group-watched::before { content: "◉"; margin-right: 5px; font-size: 10px; }
+.watch-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.watch-list:empty { display: none; }
+/* 左の帯で状態を見せる（新着あり = 処理中の色、失敗 = 失敗の色）。文字でも必ず書く */
+.watch { border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: var(--r-m); padding: 10px 12px; }
+.watch.has-new { border-left-color: var(--info); }
+.watch.has-error { border-left-color: var(--danger); }
+.watch-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.watch-name { font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; min-width: 0; }
+.watch-name:hover { text-decoration: underline; }
+.watch-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.watch-actions select { min-height: 28px; font-size: var(--fs-s); }
+.watch-meta { color: var(--muted); font-size: var(--fs-s); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.watch-result { color: var(--ok); font-size: var(--fs-s); margin-top: 4px; }
+.watch-error { color: var(--danger); font-size: var(--fs-s); margin-top: 4px; overflow-wrap: anywhere; }
+.watch-new { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-s); background: var(--info-soft); }
+.watch-new strong { color: var(--info); }
+.watch-new-files { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-s); }
+.watch-new-files li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.watch-file-name { min-width: 0; overflow-wrap: anywhere; }
+.watch-file-size { color: var(--muted); white-space: nowrap; }
+@media (max-width: 720px) {
+  .watch-head { flex-direction: column; align-items: stretch; }
+  .watch-actions select { flex: 1; }
+}
+
 /* 動きを減らす設定のときは、開閉の印の回転を止める */
 @media (prefers-reduced-motion: reduce) {
   .group-toggle::before { transition: none; }

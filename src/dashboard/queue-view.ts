@@ -23,6 +23,7 @@ import { createDisclosure, type Disclosure } from '../ui/disclosure';
 import { fileStamp, formatEventsText } from '../shared/records-io';
 import { IN_STORAGE_STATES } from '../shared/scheduler';
 import { errorText } from '../shared/error-text';
+import { normalizeWatches, WATCHES_KEY } from '../shared/share-watch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -39,6 +40,8 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
   let events: EventEntry[] = [];
   let progress = new Map<string, LiveProgress>();
   let traffic: TrafficInfo | null = null;
+  /** 見張っている共有のトークン（共有の見出しに「見張り中」を出す） */
+  let watched = new Set<string>();
   let filter: Filter = 'all';
   let search = '';
   let eventLevel: 'all' | 'problem' = 'all';
@@ -185,9 +188,14 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
       events = (changes[EVENTS_KEY].newValue as EventEntry[] | undefined) ?? [];
       renderEvents();
     }
+    if (changes[WATCHES_KEY]) {
+      watched = new Set(normalizeWatches(changes[WATCHES_KEY].newValue).map((w) => w.token));
+      scheduleRender();
+    }
   });
-  chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY, EVENTS_KEY]).then((stored) => {
+  chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY, EVENTS_KEY, WATCHES_KEY]).then((stored) => {
     items = (stored[QUEUE_KEY] as QueueItem[] | undefined) ?? [];
+    watched = new Set(normalizeWatches(stored[WATCHES_KEY]).map((w) => w.token));
     engine = stored[ENGINE_KEY] as EngineState | undefined;
     events = (stored[EVENTS_KEY] as EventEntry[] | undefined) ?? [];
     render();
@@ -462,6 +470,33 @@ export function setupQueueView(log: (label: string, value?: unknown) => void) {
             },
           ]
         : []),
+      // 作者があとから足すファイルを拾えるよう、共有を見張れる（見張っていれば「見張り」タブへ）
+      {
+        key: 'watch',
+        sig: String(watched.has(token)),
+        render: () => {
+          if (watched.has(token)) {
+            const a = el('a', 'group-watched', '見張り中');
+            a.href = '#watch';
+            a.title = '新しく足されたファイルを見張っています（「見張り」タブで扱いを変えられます）';
+            a.dataset.focusKey = `watch:${token}`;
+            return a;
+          }
+          const b = el('button', 'small', '見張る');
+          b.type = 'button';
+          b.title = '今の中身を基準に、これから足されたファイルを見張ります（扱いは「見張り」タブで変えられます）';
+          b.setAttribute('aria-label', `「${shareName}」を見張る`);
+          b.dataset.focusKey = `watch:${token}`;
+          run(b, async () => {
+            b.textContent = '読み込み中…';
+            const res = await send({ type: 'watch.add', text: token });
+            b.textContent = '見張る';
+            if (!res.ok) throw new Error(res.error);
+            if (res.data.failed.length) throw new Error(res.data.failed[0].error);
+          });
+          return b;
+        },
+      },
       ...(waitingIds.length
         ? [
             {
