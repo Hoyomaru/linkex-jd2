@@ -39,3 +39,11 @@ test('投げられたものを文字にする（Error でなくてもよい）',
   assert.equal(errorText(null), 'null');
   assert.equal(errorText({ message: 42 }), '42');
 });
+
+test('Linkex のページがエラー画面（ネットが切れた・Linkex が応えない）のときは、日本語で原因と対処を出す', () => {
+  const text = describeError('Frame with ID 0 is showing error page');
+  assert.match(text, /^Linkexのページを開けませんでした/);
+  assert.match(text, /少し待ってから/);
+  // 元のエラーはかっこで残す（調べるときのため）
+  assert.match(text, /（Frame with ID 0 is showing error page）$/);
+});

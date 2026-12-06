@@ -4,7 +4,9 @@ import type { ImportAccountsResult } from '../background/linkex-bridge';
 import { describeError, errorText } from './error-text';
 import type { HashRecords } from './records-io';
 import type { Settings } from './settings';
-import type { WatchMode } from './share-watch';
+import type { WatchAddResult, WatchCheckResult, WatchMode } from './share-watch';
+
+export type { WatchAddResult, WatchCheckResult };
 import type { WalkedFile, WalkTruncated } from './walk';
 
 /** 画面（専用ページ・ポップアップ・共有ページのパネル）から Service Worker へ送るメッセージ */
@@ -116,29 +118,6 @@ export interface ResponseMap {
   'watch.check': WatchCheckResult[];
   'watch.addPending': AddFilesResult;
   'watch.dismiss': void;
-}
-
-/** watch.add の応答 */
-export interface WatchAddResult {
-  /** 足した共有（files は基準にしたファイルの数） */
-  added: { token: string; shareName: string; files: number }[];
-  /** もう見張っていた共有 */
-  already: string[];
-  /** 共有URLとして読めなかった行 */
-  invalid: string[];
-  /** 読めなかった共有（error は原因と対処がわかる文） */
-  failed: { token: string; error: string }[];
-}
-
-/** watch.check の応答（共有ごと） */
-export interface WatchCheckResult {
-  token: string;
-  /** 見つけた新着の数 */
-  fresh: number;
-  /** キューに足した数（知らせるだけなら 0） */
-  added: number;
-  /** 読めなかったときの印（画面に出すときは describeError を通す） */
-  error?: string;
 }
 
 /** accounts.list の応答 */
