@@ -182,6 +182,9 @@ select {
   color: var(--text);
 }
 select:disabled { opacity: 0.6; }
+.hint + textarea { margin-top: 10px; }
+/* biome-ignore lint/style/noDescendingSpecificity: 説明文の中のリンクの色だけを決める（タブのリンクとは別の場所） */
+.hint a { color: var(--accent-strong); }
 .inline-select { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-m); color: var(--muted); }
 .badge.info { background: var(--info); }
 .group-watched {

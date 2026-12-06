@@ -27,7 +27,7 @@ import { start } from './engine';
 import { walkShareInTab } from './linkex-tab';
 import { notify } from './notify';
 import { loadSettings } from './settings-store';
-import { logEvent, readEngine } from './store';
+import { inBackground, logEvent, readEngine } from './store';
 
 // 見張りの一覧の書き換えは1本にまとめる（読み直しの結果と、画面からの扱いの変更・解除が重なっても消えないように）
 const serial = createSerial();
@@ -109,7 +109,8 @@ export async function addPending(token: string): Promise<AddFilesResult> {
     const w = watches.find((x) => x.token === token);
     if (w) w.pending = w.pending.filter((f) => !pendingIds.has(f.id));
   });
-  if (counts.added > 0) await startIfIdle(`「${watch.shareName}」の新着を追加したので`);
+  // 開始の前に JD2 につながるかを確かめるので（つながらないと数秒かかる）、結果は待たずに画面へ返す
+  if (counts.added > 0) inBackground('新着を足した後の開始', startIfIdle(`「${watch.shareName}」の新着を追加したので`));
   return counts;
 }
 
