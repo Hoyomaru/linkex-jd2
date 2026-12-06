@@ -13,6 +13,8 @@ export const CONTENT_SCRIPT_TYPES: ReadonlySet<string> = new Set([
   'queue.pause',
   'queue.start',
   'share.walk',
+  // 見張りに足すだけ（外す・扱いを変えるのは専用ページから）
+  'watch.add',
 ]);
 
 export interface SenderLike {

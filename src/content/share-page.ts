@@ -15,6 +15,7 @@ import { send } from '../shared/messages';
 import { truncatedText, WALK_PROGRESS_KEY, walkKey, type WalkedFile, type WalkProgress } from '../shared/walk';
 import { errorText } from '../shared/error-text';
 import { el } from '../ui/dom';
+import { normalizeWatches, WATCHES_KEY } from '../shared/share-watch';
 
 const LOGO = `<svg viewBox="0 0 128 128" aria-hidden="true"><defs><linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ab880"/><stop offset="1" stop-color="#168258"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#lm-g)"/><g fill="#fff"><rect x="54" y="20" width="20" height="46"/><polygon points="30,58 98,58 64,94"/><rect x="28" y="100" width="72" height="12" rx="6"/></g></svg>`;
 
@@ -126,6 +127,10 @@ button[data-icon="pause"]::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 0 1
 .counts .c-error { color: var(--danger); }
 
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.watch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.watch-row button[data-act="watch"] { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.watch-on { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-weight: 600; }
+.watch-on::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .foot button[data-act="toggle"] { min-height: 30px; padding: 3px 12px; font-size: 12px; }
 
 /* 選んで追加 */
@@ -190,6 +195,11 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
         <div class="actions">
           <button class="primary" data-act="all">全部キューに追加</button>
           <button data-act="pick">選んで追加</button>
+        </div>
+        <div class="watch-row">
+          <button data-act="watch" title="今の中身を基準に、これから足されたファイルを見張ります（新着は自動でキューに入り、全部終わっていれば開始します）">新着を見張る</button>
+          <span class="watch-on" hidden>見張り中</span>
+          <button class="link" data-act="watch-open" hidden>扱いを変える</button>
         </div>
         <div class="folder" hidden>
           <div class="share folder-line">
@@ -289,12 +299,14 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
 
   const statusView = setupStatus(ctx, isCollapsed);
   const adding = setupAdding(ctx);
+  const watching = setupWatch(ctx);
 
   const onQueue = (all: QueueItem[]) => {
     statusView.setQueue(all);
     adding.setQueue(all);
   };
-  void chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY]).then((v) => {
+  void chrome.storage.local.get([QUEUE_KEY, ENGINE_KEY, WATCHES_KEY]).then((v) => {
+    watching.setWatches(v[WATCHES_KEY]);
     statusView.setEngine(v[ENGINE_KEY] as EngineState | undefined);
     onQueue((v[QUEUE_KEY] as QueueItem[] | undefined) ?? []);
   });
@@ -302,6 +314,7 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
     if (area !== 'local') return;
     if (changes[QUEUE_KEY]) onQueue((changes[QUEUE_KEY].newValue as QueueItem[] | undefined) ?? []);
     if (changes[ENGINE_KEY]) statusView.setEngine(changes[ENGINE_KEY].newValue as EngineState | undefined);
+    if (changes[WATCHES_KEY]) watching.setWatches(changes[WATCHES_KEY].newValue);
     if (changes[HASHES_KEY]) adding.setHashes((changes[HASHES_KEY].newValue as Record<string, unknown> | undefined) ?? {});
     if (changes[WALK_PROGRESS_KEY]) {
       adding.onWalkProgress(changes[WALK_PROGRESS_KEY].newValue as Record<string, WalkProgress> | undefined);
@@ -319,6 +332,43 @@ function mount(token: string): { host: HTMLElement; dispose: () => void } {
       chrome.storage.onChanged.removeListener(onStorage);
       statusView.dispose();
       adding.dispose();
+    },
+  };
+}
+
+/** 新着を見張る（見張っていれば「見張り中」と、専用ページの見張りタブへの入口を出す） */
+function setupWatch({ token, q, setStatus, busy }: PanelContext): { setWatches: (stored: unknown) => void } {
+  const button = q<HTMLButtonElement>('[data-act="watch"]');
+  const on = q<HTMLSpanElement>('.watch-on');
+  const open = q<HTMLButtonElement>('[data-act="watch-open"]');
+  button.addEventListener('click', () =>
+    busy(button, async () => {
+      button.textContent = '読み込み中…';
+      setStatus('共有の今の中身を読み込んでいます（基準にします）…');
+      try {
+        const res = await send({ type: 'watch.add', text: token });
+        if (!res.ok) throw new Error(res.error);
+        const r = res.data;
+        if (r.failed.length) throw new Error(r.failed[0].error);
+        if (r.added.length) {
+          setStatus(`見張りに足しました（今ある ${r.added[0].files}件を基準に、これから足されたファイルを扱います）`, 'ok');
+        } else {
+          setStatus('もう見張っています', 'ok');
+        }
+      } finally {
+        button.textContent = '新着を見張る';
+      }
+    }),
+  );
+  open.addEventListener('click', () => {
+    void send({ type: 'dashboard.open', tab: 'watch' });
+  });
+  return {
+    setWatches: (stored) => {
+      const watched = normalizeWatches(stored).some((w) => w.token === token);
+      button.hidden = watched;
+      on.hidden = !watched;
+      open.hidden = !watched;
     },
   };
 }

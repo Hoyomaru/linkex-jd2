@@ -53,6 +53,8 @@ export interface Settings {
   switchAccounts: boolean;
   /** 切り替えに使わないアカウントの uid（新しく足したアカウントは使う） */
   accountsDisabled: string[];
+  /** 見張っている共有を読み直す間隔（時間） */
+  watchIntervalHours: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoStartOnAdd: true,
   switchAccounts: true,
   accountsDisabled: [],
+  watchIntervalHours: 3,
 };
 
 export const SETTINGS_KEY = 'settings';
@@ -108,6 +111,7 @@ export const SETTING_RANGES: Record<NumberSettingKey, { min: number; max: number
   maxDownloads: { min: 1, max: 16 },
   parallelItems: { min: 1, max: 6 },
   prefetchItems: { min: 0, max: 3 },
+  watchIntervalHours: { min: 1, max: 24 },
 };
 
 /** 数の設定を範囲に丸める。数として読めなければ初期値 */

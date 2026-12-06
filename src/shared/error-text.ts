@@ -13,6 +13,8 @@ const TEXTS: Record<string, string> = {
   client_not_found:
     'Linkexのページの通信部品が見つかりません。Linkexのタブを読み込み直してください（続くときはLinkex側の仕様が変わった可能性があります）',
   no_response: '拡張機能の裏側が応答しません。edge://extensions でこの拡張機能を再読み込みしてください',
+  frame_unavailable:
+    '裏の埋め込みページが今は使えず、開いているLinkexのドライブのタブもありません。Linkexにログインしているか確かめてください',
 };
 
 /** 拡張機能を読み込み直した後、古いページから送ったときの Edge のエラー */

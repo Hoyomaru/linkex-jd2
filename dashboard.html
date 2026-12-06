@@ -39,6 +39,7 @@
         </div>
         <nav class="tabs" aria-label="ページ">
           <a href="#queue" data-tab="queue">キュー <span id="tab-badge-error" class="badge" hidden></span></a>
+          <a href="#watch" data-tab="watch">見張り <span id="tab-badge-watch" class="badge info" hidden></span></a>
           <a href="#log" data-tab="log">処理ログ</a>
           <a href="#settings" data-tab="settings">設定</a>
           <a href="#tools" data-tab="tools">確認用</a>
@@ -97,6 +98,32 @@
         </section>
       </div>
 
+      <!-- ========== 見張り ========== -->
+      <div data-page="watch" class="page" hidden>
+        <section class="panel">
+          <h2>共有を見張る</h2>
+          <p class="hint">作者があとからファイルを足していく共有を登録しておくと、<strong>登録した時点の中身を基準に、それから足されたファイルだけ</strong>を扱います。<span id="watch-interval-text">3時間</span>ごとに読み直します（間隔は<a href="#settings">設定</a>の「動作」で変えられます）。</p>
+          <textarea id="watch-input" aria-label="見張る共有のURL" rows="2" placeholder="共有URLを貼り付け（複数なら1行に1つ）　https://www.linkex.io/f/xxxx ・ https://l2e.click/d/xxxx"></textarea>
+          <div class="row" style="margin-top: 8px">
+            <button id="watch-add" class="primary">見張りに足す</button>
+            <label class="inline-select">新着の扱い
+              <select id="watch-mode"></select>
+            </label>
+            <span id="watch-add-result" class="add-result" role="status"></span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="spread">
+            <h2 id="watch-list-title" style="margin: 0">見張っている共有</h2>
+            <button id="watch-check-all" hidden>全部いま読み直す</button>
+          </div>
+          <p id="watch-loading" class="empty">読み込み中…</p>
+          <p id="watch-empty" class="empty" hidden>見張っている共有はありません。上の欄に共有URLを貼るか、キューの共有の「見張る」、共有ページのパネルの「新着を見張る」から足せます。</p>
+          <ul id="watch-list" class="watch-list" aria-labelledby="watch-list-title"></ul>
+        </section>
+      </div>
+
       <!-- ========== 処理ログ ========== -->
       <div data-page="log" class="page" hidden>
         <section class="panel">
@@ -144,6 +171,7 @@
               <label>同時に処理する数（Linkex側）<input type="number" name="parallelItems" min="1" max="6" title="LinkexのAPIを同時に呼ぶ数の上限。保存せずに取るときはURLの発行を、保存してから取るときは保存〜削除を、この数まで同時に進める" /></label>
               <label>先に保存しておく数<input type="number" name="prefetchItems" min="0" max="3" title="JD2が空くのを待つあいだに、次の件の保存まで済ませておく数。空きができたらすぐJD2に渡せる。保存したコピーは容量を使う（5GBと空き容量の枠の中）" /></label>
               <label>APIを呼ぶ間隔（ミリ秒）<input type="number" name="apiIntervalMs" min="0" step="50" /></label>
+              <label>見張りの間隔（時間）<input type="number" name="watchIntervalHours" min="1" max="24" title="見張っている共有を読み直す間隔。大きな共有は読むのに数分かかり、Linkexの読み取りの枠（1分600回）を使う" /></label>
               <label class="check full"><input type="checkbox" name="forceStart" /> JD2に渡した件を「強制ダウンロード開始」にする（JD2の同時ダウンロード数の設定を超えて、「JD2に渡しておく数」まで同時に落とす。JD2をほかの用途と共用していて、JD2の設定を変えたくないとき向け）</label>
               <label class="check full"><input type="checkbox" name="directDownload" /> 自分のストレージに保存せず、共有から直接ダウンロードURLを発行してJD2へ渡す（速い。直接取れなかった件だけ、保存してから取る。「先に保存しておく数」は保存して取るときだけ使う）</label>
               <label class="check full"><input type="checkbox" name="cleanupLeftovers" /> 自分のストレージ（ルートとゴミ箱）に残ったファイルを、処理の合間に完全削除する（保存前からあったファイルも消える。アカウントを切り替えて使うときは、切り替えたアカウントごとに消える。自分のファイルを置いていないときだけオンにする）</label>
