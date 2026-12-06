@@ -20,6 +20,22 @@ const TEXTS: Record<string, string> = {
 /** 拡張機能を読み込み直した後、古いページから送ったときの Edge のエラー */
 const STALE_PAGE = /Receiving end does not exist|Extension context invalidated/i;
 
+/**
+ * Linkex のページ（裏の埋め込み・タブ）が、ネットが切れた・Linkex が応えないなどで Edge のエラー画面になっていて、
+ * 中でスクリプトを動かせなかったときの Edge のエラー（Frame with ID 0 is showing error page）
+ */
+const ERROR_PAGE = /is showing error page/i;
+const ERROR_PAGE_TEXT =
+  'Linkexのページを開けませんでした（ネットにつながっていないか、Linkexが応えていません）。少し待ってから、もう一度試してください';
+
+/**
+ * Linkex のページそのものが使えない失敗か（埋め込みもタブも使えない・ページがエラー画面）。
+ * 共有ごとの失敗ではないので、続けてほかの共有を読んでも同じように失敗する
+ */
+export function isLinkexUnreachable(error: string): boolean {
+  return error === 'frame_unavailable' || ERROR_PAGE.test(error);
+}
+
 /** chrome.storage の保存領域があふれたときのエラー（QUOTA_BYTES quota exceeded など） */
 const STORAGE_FULL = /QUOTA_BYTES|quota exceeded/i;
 
@@ -33,6 +49,7 @@ export function isStorageFull(error: string): boolean {
 
 export function describeError(error: string): string {
   if (isStorageFull(error)) return `${STORAGE_FULL_TEXT}（${error}）`;
+  if (ERROR_PAGE.test(error)) return `${ERROR_PAGE_TEXT}（${error}）`;
   if (STALE_PAGE.test(error)) return '拡張機能が更新されたため、つながりが切れました。このページを読み込み直してください';
   // 印のあとに詳しい中身（JSON など）が付くことがあるので、先頭の印で見分ける
   const code = /^([a-z_]+)(?:\s|$)/.exec(error)?.[1];

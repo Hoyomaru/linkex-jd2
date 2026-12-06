@@ -356,3 +356,19 @@ test('見張りに無い共有の新着を足そうとしたら、読み込み�
   const { runner } = setup({ watches: [] });
   await assert.rejects(runner.addPending('X'), /読み込み直して/);
 });
+
+test('見回り: Linkex のページがエラー画面（ネットが切れたなど）でも、残りの共有は読まずに後で読み直す', async () => {
+  const a = { ...watching('add', []), token: 'A', checkedAt: NOW - 9 * HOUR };
+  const b = { ...watching('add', []), token: 'B', checkedAt: NOW - 8 * HOUR };
+  const error = 'Frame with ID 0 is showing error page';
+  const { runner, calls, watches } = setup({ watches: [a, b], walk: async () => ({ ok: false, error }) });
+  await runner.checkDueWatches();
+  assert.deepEqual(
+    calls.walks.map((w) => w.token),
+    ['A'],
+  );
+  assert.deepEqual(
+    watches().map((w) => w.error),
+    [error, error],
+  );
+});

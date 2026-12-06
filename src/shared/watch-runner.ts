@@ -4,7 +4,7 @@
  * 決まり（新着の判定・読む時刻・保存先・開始してよいか）は share-watch.ts
  */
 import { createSerial } from './async.ts';
-import { describeError, errorText } from './error-text.ts';
+import { describeError, errorText, isLinkexUnreachable } from './error-text.ts';
 import { formatBytes } from './files.ts';
 import type { EngineState, EventEntry } from './queue';
 import type { AddCounts, WalkedShare } from './queue-add';
@@ -241,8 +241,8 @@ export function createWatchRunner(deps: WatchDeps) {
         const due = dueWatches(await loadWatches(), (await deps.intervalHours()) * 3_600_000, now());
         for (const [i, w] of due.entries()) {
           const res = await checkOne(w.token, true);
-          // 埋め込みもドライブのタブも使えなければ、ほかの共有も読めない。まとめて後で読み直す
-          if (res.error === 'frame_unavailable') {
+          // 埋め込みもドライブのタブも使えない・Linkex のページがエラー画面なら、ほかの共有も読めない。まとめて後で読み直す
+          if (res.error !== undefined && isLinkexUnreachable(res.error)) {
             const rest = new Set(due.slice(i + 1).map((x) => x.token));
             if (rest.size > 0) {
               const at = now();
