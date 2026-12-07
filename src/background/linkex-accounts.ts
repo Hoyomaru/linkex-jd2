@@ -75,11 +75,6 @@ export async function importAccounts(entries: ImportAccount[]): Promise<ImportAc
   return res.value;
 }
 
-/** 一覧の覚えを捨てる（手で切り替えられたときなど） */
-export function forgetAccounts(): void {
-  cached = null;
-}
-
 export async function loadRecords(): Promise<AccountRecords> {
   return ((await chrome.storage.local.get(ACCOUNT_STATE_KEY))[ACCOUNT_STATE_KEY] ?? {}) as AccountRecords;
 }
