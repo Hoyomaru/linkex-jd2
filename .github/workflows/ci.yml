@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# 同じ PR に続けて push したら、前の実行は取り消す（main とタグへの push は取り消さない）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
