@@ -259,5 +259,3 @@ export function createWatchRunner(deps: WatchDeps) {
     },
   };
 }
-
-export type WatchRunner = ReturnType<typeof createWatchRunner>;
