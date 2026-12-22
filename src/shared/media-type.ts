@@ -31,8 +31,16 @@ const TYPES: Record<string, string[]> = {
   zip: ['.zip'],
 };
 
-/** 拡張子として知っているもの。これが付いている名前には手を付けない */
+/** 中身は ZIP だが、別の拡張子が正しいもの（fix-extensions.ps1 の $ZipBased と同じ） */
+export const ZIP_BASED = ['.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub', '.apk', '.jar', '.xpi', '.cbz'];
+
+/**
+ * 拡張子として知っているもの。これが付いている名前には手を付けない。
+ * fix-extensions.ps1 の $KnownExts は「間違っていれば差し替えてよいもの」で役割が違うので、そろえない
+ * （そろえると、判定できない種類の拡張子まで差し替えて消してしまう）
+ */
 const KNOWN_EXTS = new Set([
+  ...ZIP_BASED,
   ...Object.values(TYPES).flat(),
   ...['.tif', '.tiff', '.mpg', '.mpeg', '.wmv', '.3gp', '.html', '.htm', '.xml', '.txt', '.bin', '.dat', '.tmp', '.part'],
   ...[
@@ -45,12 +53,8 @@ const KNOWN_EXTS = new Set([
     '.json',
     '.csv',
     '.doc',
-    '.docx',
     '.xls',
-    '.xlsx',
     '.ppt',
-    '.pptx',
-    '.apk',
     '.exe',
     '.iso',
     '.flac',

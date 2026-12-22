@@ -45,6 +45,13 @@ $Types = @{
     zip  = @('.zip')
 }
 
+# 中身は ZIP だが、別の拡張子が正しいもの（src/shared/media-type.ts の ZIP_BASED と同じ）
+$ZipBased = @('.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub', '.apk', '.jar', '.xpi', '.cbz')
+$Types.zip += $ZipBased
+# 頭の形が MP3 と同じで見分けられない
+$Types.mp3 += '.aac'
+
+# 中身と違っていれば差し替えてよい拡張子。上の $Types に無いものをむやみに足さない（元の拡張子が消えるため）
 $KnownExts = @($Types.Values | ForEach-Object { $_ }) + @('.jpeg', '.tif', '.tiff', '.mpg', '.mpeg', '.wmv', '.3gp', '.html', '.htm', '.xml', '.txt', '.bin', '.dat', '.tmp', '.part')
 
 function Get-Ascii([byte[]]$b, [int]$start, [int]$len) {

@@ -178,7 +178,7 @@ export async function linkexBridgeWalkShare(token: string, concurrency: number, 
               // Retry-After があればそれに合わせる（15秒〜60秒。shared/linkex-transient.ts の linkexRetryDelay と同じ決まり）
               const h = e?.response?.headers;
               const raw = String(h?.['retry-after'] ?? (typeof h?.get === 'function' ? h.get('retry-after') : '') ?? '').trim();
-              const after = /^d+$/.test(raw) ? Number(raw) * 1000 : Math.max(0, (Date.parse(raw) || 0) - Date.now());
+              const after = /^\d+$/.test(raw) ? Number(raw) * 1000 : Math.max(0, (Date.parse(raw) || 0) - Date.now());
               rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + Math.min(60_000, Math.max(15_000, after)));
               continue;
             }

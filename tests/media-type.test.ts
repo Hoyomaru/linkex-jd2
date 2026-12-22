@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectType, fileKind, hasKnownExtension, nameWithDetectedType } from '../src/shared/media-type.ts';
+import { readFileSync } from 'node:fs';
+import { detectType, fileKind, hasKnownExtension, nameWithDetectedType, ZIP_BASED } from '../src/shared/media-type.ts';
 
 const bytes = (...parts: (string | number[])[]): Uint8Array => {
   const out: number[] = [];
@@ -56,4 +57,19 @@ test('名前の拡張子から大まかな種類を決める', () => {
   assert.equal(fileKind('a.7z'), 'archive');
   assert.equal(fileKind('a'), 'other');
   assert.equal(fileKind('a.txt'), 'other');
+});
+
+test('中身が ZIP の文書やアプリには .zip を付け足さない', () => {
+  const zip = bytes('PK', [3, 4, 0, 0]);
+  for (const ext of ZIP_BASED) assert.equal(nameWithDetectedType(`a${ext}`, zip), null);
+  assert.equal(nameWithDetectedType('a', zip), 'a.zip');
+});
+
+test('fix-extensions.ps1 と、中身が ZIP の拡張子の一覧がそろっている', () => {
+  const ps1 = readFileSync(new URL('../scripts/fix-extensions.ps1', import.meta.url), 'utf8');
+  const list = /\$ZipBased = @\(([^)]*)\)/.exec(ps1)?.[1] ?? '';
+  assert.deepEqual(
+    [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]),
+    ZIP_BASED,
+  );
 });
