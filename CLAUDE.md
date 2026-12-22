@@ -1,5 +1,7 @@
 # CLAUDE.md — linkex-jd2
 
+> **このリポジトリは更新しない。** 開発と配布は [jd2-extensions](https://github.com/Hoyomaru/jd2-extensions) に移った。直す時は、そちらの `apps/linkex-jd2` を直す。
+
 Linkex の共有ファイルを JDownloader 2 で落とすまで見届ける Edge 拡張（TypeScript・Vite・Biome・MV3）。
 使い方は README.md、ビルド・テスト・しくみ（各ファイルの役割）は README の「開発メモ」にある。触る前にそこを読む。
 
@@ -21,7 +23,6 @@ Service Worker・裏の埋め込みページ・JD2 とのやり取りを変え�
 - main へ直接 push しない（ルールセットで止まる）。ブランチを切って PR を作る。
 - 必須のチェック `check`・`latest-node`・`e2e` が通ると auto-merge でマージされる（`gh pr merge --auto --squash`）。
 - squash でマージされ、PR のタイトルと本文がそのままコミットになる。タイトルは「何をするか（補足）」、本文は「## 内容」と「## 確かめたこと（手元）」。
-- Dependabot の PR は、メジャー以外は CI が通れば自動でマージされる（`.github/workflows/dependabot-auto-merge.yml`）。
 - 文章（README・コメント・PR・画面のエラー文）は日本語で、むずかしい言葉を避けて書く。
 - 版を上げるときは `package.json` と `public/manifest.json` をそろえる（CI が確かめる）。`v<版>` のタグを push すると Release に zip が付く。
 
