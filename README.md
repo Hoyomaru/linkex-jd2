@@ -171,6 +171,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - テストは Node が `.ts` の型を外してそのまま動かすので、テストから読む `src/shared/` のモジュールは、ほかのモジュールの値を読むとき `./files.ts` のように拡張子を付けます（型だけなら不要です）
 - 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを1ファイルにまとめ、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
 - E2E（`tests/e2e/`、`npm run e2e`）は、ビルドした拡張機能を Playwright の Chromium に入れ、偽の Linkex（127.0.0.1 の https）と偽の JD2（http）で、共有の追加から完了までと、アカウントの切り替えを通します。初めてのときは `npx playwright install chromium` が要ります。Actions の `e2e` でも動きます
+- キューの件数が多いときの保存と通知の時間は `node scripts/measure-queue.mjs`（ビルドの後）で測れます。結果は [docs/queue-size.md](docs/queue-size.md) にあります
 - ビルドし直したら、拡張機能の一覧で「再読み込み」を押し、開いている共有ページも再読み込みします。`npm run watch` にしておくと、ソースを変えるたびに `dist` が作り直されます（このときも「再読み込み」は必要です）
 
 ### しくみ
