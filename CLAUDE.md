@@ -11,6 +11,9 @@ Linkex の共有ファイルを JDownloader 2 で落とすまで見届ける Edg
 npm run check && npm run typecheck && npm test && npm run build
 ```
 
+Service Worker・裏の埋め込みページ・JD2 とのやり取りを変えたら `npm run e2e` も通す（CI の `e2e` でも動く）。
+偽の Linkex・JD2 は `tests/support/` にあり、結合テストと E2E で共用している。
+
 `npm run check` は Biome の lint と書式を見るだけ（直さない）。書式を直すのは `npm run format`。
 
 ## 進め方

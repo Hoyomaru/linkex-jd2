@@ -4,3 +4,5 @@ dist/
 private/
 # 作業中の設計メモ・計画（公開しない。終わったら private/ に移す）
 docs/superpowers/
+# E2E の失敗の記録
+test-results/
