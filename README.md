@@ -1,5 +1,10 @@
 # Linkex JD2
 
+> [!IMPORTANT]
+> **開発と配布は [jd2-extensions](https://github.com/Hoyomaru/jd2-extensions) に移りました。** 新しい版は [jd2-extensions の Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) からダウンロードしてください。今使っているフォルダの中身を新しい版に入れ替えれば、設定や記録はそのまま引き継がれます。
+>
+> このリポジトリは、これまでの版と履歴を見るために残しています。ここではもう更新しません。
+
 <img src="public/icons/icon-128.png" alt="" width="64" height="64" align="right" />
 
 [Linkex](https://www.linkex.io/) の共有ファイルを、[JDownloader 2](https://jdownloader.org/)（JD2）でまとめて落とすEdge拡張機能です。共有リンクを登録しておけば、共有からダウンロードURLを発行してJD2に渡し、完了まで見届けます（直接取れないファイルは、自分のストレージに保存 → JD2でダウンロード → 完全削除、の流れで取ります）。
@@ -20,7 +25,7 @@
 
 ### ビルド済みのものを使う（かんたん）
 
-1. [Releases](https://github.com/Hoyomaru/linkex-jd2/releases/latest) から `linkex-jd2-vX.Y.Z.zip` をダウンロードし、好きな場所に展開します（このフォルダは消さずに置いておきます）
+1. [Releases](https://github.com/Hoyomaru/jd2-extensions/releases?q=linkex-jd2&expanded=true) から `linkex-jd2-vX.Y.Z.zip` をダウンロードし、好きな場所に展開します（このフォルダは消さずに置いておきます）
 2. `edge://extensions` を開き、左下の「開発者モード」をオンにします
 3. 「展開して読み込み」で、展開したフォルダ（`manifest.json` が入っているフォルダ）を選びます
 
