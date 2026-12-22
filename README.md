@@ -169,6 +169,7 @@ Web版が覚えている全アカウントのログイン情報は、Edge の `h
 - lint と書式は [Biome](https://biomejs.dev/) で見ます。`npm run lint` で lint、`npm run format` で書式をそろえ、`npm run check` で両方を確かめます（直しはしません）。設定は `biome.json`（`any` と `!` は、Linkex の応答の形や strict の型チェックとの兼ね合いで使っているので見ません。CSS は lint だけで、書式は見ません）
 - GitHub に push すると、Actions（`.github/workflows/ci.yml`）が lint・書式・型チェック・テスト・ビルドを回します。`v2.9.0` のようなタグを push すると、ビルドした `dist` を `linkex-jd2-v2.9.0.zip` にして Release に付けます（タグと `package.json`・`manifest.json` の版がそろっていないと止まります）
 - テストは Node が `.ts` の型を外してそのまま動かすので、テストから読む `src/shared/` のモジュールは、ほかのモジュールの値を読むとき `./files.ts` のように拡張子を付けます（型だけなら不要です）
+- 結合テスト（`tests/integration/`）は、本物の Service Worker のコードを1ファイルにまとめ、偽の chrome・Linkex・JD2（`tests/support/`）と作り物の時計で動かします。アカウントの切り替え・渡している最中の停止・途中での片付け（`resetAt`）・速度制限（429）・Service Worker の再起動を確かめます。background が使う chrome の API を増やしたら、`tests/support/fake-chrome.ts` にも足します
 - ビルドし直したら、拡張機能の一覧で「再読み込み」を押し、開いている共有ページも再読み込みします。`npm run watch` にしておくと、ソースを変えるたびに `dist` が作り直されます（このときも「再読み込み」は必要です）
 
 ### しくみ
